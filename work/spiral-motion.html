@@ -1,0 +1,109 @@
+<div id="spiral-motion-visualization">
+  <h2>Винтовой переход 16 → 17</h2>
+  <svg
+    viewBox="0 -45 360 250"
+    width="100%"
+    role="img"
+    aria-labelledby="spiral-title spiral-description"
+  >
+    <title id="spiral-title">Траектория маркера между клетками 16 и 17</title>
+    <desc id="spiral-description">
+      Узловые точки A0–A4 лежат на пути маркера. Управляющие точки C1.1–C4.2
+      соединены с узлами пунктиром и задают форму четырёх кривых Безье.
+    </desc>
+    <line
+      x1="180"
+      y1="-35"
+      x2="180"
+      y2="194"
+      stroke="var(--border)"
+      stroke-dasharray="4 5"
+    />
+    <text x="188" y="18" fill="var(--muted-foreground)">ось x конечной клетки</text>
+    <g
+      fill="none"
+      stroke="var(--muted-foreground)"
+      stroke-dasharray="3 4"
+      stroke-width="1"
+      opacity="0.7"
+    >
+      <line x1="180" y1="40" x2="150" y2="42.6" />
+      <line x1="100" y1="1" x2="100" y2="59.5" />
+      <line x1="100" y1="1" x2="100" y2="-11.7" />
+      <line x1="180" y1="-25" x2="156" y2="-35.4" />
+      <line x1="180" y1="-25" x2="204" y2="-14.5" />
+      <line x1="240" y1="63.4" x2="240" y2="42.6" />
+      <line x1="240" y1="63.4" x2="240" y2="94.6" />
+      <line x1="180" y1="170" x2="216" y2="175.1" />
+    </g>
+    <path
+      id="spiral-path"
+      d="M 180 40 C 150 42.6 100 59.5 100 1 C 100 -11.7 156 -35.4 180 -25 C 204 -14.5 240 42.6 240 63.4 C 240 94.6 216 175.1 180 170"
+      fill="none"
+      stroke="var(--viz-series-1)"
+      stroke-width="3"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <g fill="var(--background)" stroke="var(--viz-series-2)" stroke-width="1.5">
+      <circle cx="150" cy="42.6" r="3.5" />
+      <circle cx="100" cy="59.5" r="3.5" />
+      <circle cx="100" cy="-11.7" r="3.5" />
+      <circle cx="156" cy="-35.4" r="3.5" />
+      <circle cx="204" cy="-14.5" r="3.5" />
+      <circle cx="240" cy="42.6" r="3.5" />
+      <circle cx="240" cy="94.6" r="3.5" />
+      <circle cx="216" cy="175.1" r="3.5" />
+    </g>
+    <g fill="var(--muted-foreground)">
+      <text x="134" y="35">C1.1</text>
+      <text x="65" y="73">C1.2</text>
+      <text x="72" y="-15">C2.1</text>
+      <text x="115" y="-38">C2.2</text>
+      <text x="209" y="-12">C3.1</text>
+      <text x="246" y="39">C3.2</text>
+      <text x="246" y="101">C4.1</text>
+      <text x="222" y="190">C4.2</text>
+    </g>
+    <g fill="var(--viz-series-1)">
+      <circle cx="180" cy="40" r="4.5" />
+      <circle cx="100" cy="1" r="4.5" />
+      <circle cx="180" cy="-25" r="4.5" />
+      <circle cx="240" cy="63.4" r="4.5" />
+      <circle cx="180" cy="170" r="4.5" />
+    </g>
+    <g fill="var(--foreground)">
+      <text x="189" y="43">A0 · клетка 16</text>
+      <text x="70" y="-6">A1</text>
+      <text x="185" y="-19">A2 · ось x</text>
+      <text x="246" y="66">A3</text>
+      <text x="189" y="174">A4 · клетка 17</text>
+    </g>
+    <circle r="7" fill="var(--viz-series-1)">
+      <animateMotion
+        id="spiral-animation"
+        begin="indefinite"
+        dur="3.15s"
+        fill="freeze"
+        rotate="auto"
+      >
+        <mpath href="#spiral-path" />
+      </animateMotion>
+    </circle>
+  </svg>
+  <p class="text-small">A — узловые точки траектории; C — управляющие точки, задающие изгиб.</p>
+  <button id="spiral-play" class="btn btn-primary" type="button">
+    Проиграть движение
+  </button>
+  <span id="spiral-status" aria-live="polite" class="text-small"></span>
+  <script>
+    const playButton = document.getElementById('spiral-play');
+    const animation = document.getElementById('spiral-animation');
+    const status = document.getElementById('spiral-status');
+
+    playButton.addEventListener('click', () => {
+      animation.beginElement();
+      status.textContent = 'Движение: 16 → 17';
+    });
+  </script>
+</div>
