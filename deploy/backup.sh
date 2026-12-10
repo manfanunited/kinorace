@@ -1,26 +1,42 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 tag=${1:-daily}
 case "$tag" in
-  daily|before-release|final) ;;
+  daily) keep=7 ;;
+  before-release) keep=3 ;;
+  final) keep=1 ;;
   *) echo "Invalid backup tag: $tag" >&2; exit 2 ;;
 esac
 
-: "${RESTIC_REPOSITORY:?Set RESTIC_REPOSITORY in /etc/kinorace/backup.env}"
-: "${CREDENTIALS_DIRECTORY:?Run this backup using its systemd unit}"
-: "${RUNTIME_DIRECTORY:?Run this backup using its systemd unit}"
-: "${STATE_DIRECTORY:?Run this backup using its systemd unit}"
-export RESTIC_PASSWORD_FILE="$CREDENTIALS_DIRECTORY/restic-password"
-umask 077
-exec 8>"$STATE_DIRECTORY/lock"
+backup_root=/var/backups/kinorace
+backup_dir="$backup_root/$tag"
+lock_file="$backup_root/backup.lock"
+install -d -m 0700 "$backup_dir"
+exec 8>"$lock_file"
 flock -w 300 8
 
-snapshot="$RUNTIME_DIRECTORY/data"
+temp_dir=$(mktemp -d "$backup_root/.${tag}.XXXXXX")
+trap 'rm -rf -- "$temp_dir"' EXIT
+snapshot="$temp_dir/data"
 /usr/bin/node /opt/kinorace/current/deploy/snapshot.mjs /var/lib/kinorace "$snapshot"
-restic --no-cache backup --tag "$tag" "$snapshot"
 
-case "$tag" in
-  daily) restic --no-cache forget --tag daily --group-by host,tags --keep-daily 7 --prune ;;
-  before-release) restic --no-cache forget --tag before-release --keep-last 3 --prune ;;
-esac
+timestamp=$(date -u +%Y%m%dT%H%M%S.%NZ)
+archive="$backup_dir/kinorace-$timestamp.tar.gz"
+temporary_archive="$temp_dir/snapshot.tar.gz"
+tar --create --gzip --file "$temporary_archive" --directory "$snapshot" .
+chmod 0600 "$temporary_archive"
+mv -- "$temporary_archive" "$archive"
+
+mapfile -t expired < <(
+  find "$backup_dir" -maxdepth 1 -type f -name 'kinorace-*.tar.gz' -printf '%T@ %p\n' \
+    | sort -nr \
+    | tail -n +"$((keep + 1))" \
+    | cut -d' ' -f2-
+)
+if ((${#expired[@]})); then
+  rm -- "${expired[@]}"
+fi
+
+printf 'Created %s backup: %s\n' "$tag" "$archive"

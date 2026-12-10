@@ -20,10 +20,9 @@ data=/var/lib/kinorace
 database="$data/game.sqlite"
 service=kinorace.service
 test -r /etc/kinorace/game.env
-test -r /etc/kinorace/backup.env
-test -s /etc/kinorace/restic-password
 install -d -m 0755 "$root/releases"
 install -d -m 0700 -o kinorace -g kinorace "$data"
+install -d -m 0700 /var/backups/kinorace
 exec 9>"$root/deploy.lock"
 flock -n 9
 
