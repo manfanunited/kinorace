@@ -1,4 +1,4 @@
-import type { Player } from './model';
+import type { MovementAnimationType, Player } from './model';
 import type { CellContentType } from './cellRules';
 import type { WheelMovie } from './wheelMovies';
 import type { FilmRouletteRequest } from './filmRoulette';
@@ -7,6 +7,30 @@ import type { GameBonus } from './bonuses';
 import type { BoardTrap } from './effectState';
 
 export const maxOnlinePlayers = 10;
+export const dailyRollLimitMessage = 'Пора отдохнуть, лимит бросков исчерпан';
+
+export type FogPath = { from: string; to: string; animation?: MovementAnimationType };
+
+export type RacePlace = {
+  id: number;
+  name: string;
+  cell: string;
+  watched: number;
+  skipped: number;
+  points: number;
+};
+
+export type OnlineRace = {
+  phase: 'waiting' | 'running' | 'last-turns' | 'finished';
+  durationSeconds: number;
+  deadline: number | null;
+  serverTime: number;
+  endedAt: number | null;
+  winnerId: number | null;
+  reason: 'finish' | 'time' | null;
+  remaining: number[];
+  results: RacePlace[];
+};
 
 export type OnlinePlayer = Pick<Player, 'id' | 'name' | 'color' | 'icon' | 'position'
   | 'branchId' | 'branchKind' | 'routePosition' | 'penaltyRouteId' | 'completedPenaltyRoutes' | 'watchedMovies'
@@ -23,6 +47,8 @@ export type OnlineViewing = {
   sectors?: WheelMovie[];
   movie?: WheelMovie;
   watching?: boolean;
+  openReview?: boolean;
+  adminAssigned?: boolean;
   rewatch?: boolean;
   lowestRated?: boolean;
   forcedTitle?: boolean;
@@ -35,6 +61,7 @@ export type OnlineViewing = {
   skipping?: boolean;
   sharedDeclined?: boolean;
   sharedTitle?: boolean;
+  forcedShared?: boolean;
   sharedDuration?: 120 | 240;
   excludedMovieIds?: string[];
   reroll?: { movie: WheelMovie; reason: string; sectors: WheelMovie[]; excludedMovieIds: string[] };
@@ -60,6 +87,9 @@ export type EffectNotice = { id: string; title: string; message: string; d8: { v
 export type BonusAction = { type: 'bonus-spin' | 'bonus-confirm'; wheelId: string };
 
 export type OnlineGame = {
+  race: OnlineRace;
+  fogPaths: FogPath[];
+  trapAheadCells: string[];
   players: OnlinePlayer[];
   history: GameHistoryEntry[];
   boardTraps: BoardTrap[];
@@ -92,6 +122,7 @@ export type OnlineGame = {
   lastMoveId: string | null;
   branchChoice: number | null;
   movesLeft: number | null;
+  togetherTargets: number[];
   viewing: OnlineViewing | null;
 };
 export type OnlineSlot = {
@@ -99,4 +130,29 @@ export type OnlineSlot = {
   name: string | null;
   inviteToken: string;
   destination: string;
+  stage: string | null;
+  title: string | null;
+  bonuses: { id: string; title: string; state: 'active' | 'used' | 'placed' }[];
+};
+
+export const adminPlayerStages = {
+  roll: 'Готов к броску кубика',
+  rolled: 'Кубик брошен · подтвердить движение',
+  arrival: 'Начало клетки',
+  branch: 'Выбор маршрута на развилке',
+  selection: 'Выбор тайтла',
+  assigned: 'Тайтл выпал · начать просмотр',
+  watching: 'Просмотр тайтла',
+  review: 'Окно оценки и отзыва',
+  bonus: 'Колесо приколов',
+  reverse: 'Бросок назад после пропуска',
+} as const;
+
+export type AdminPlayerStage = keyof typeof adminPlayerStages;
+export type AdminPlayerSetup = {
+  destination: string;
+  stage: AdminPlayerStage;
+  title?: string;
+  contentType?: 'movie' | 'series';
+  duration?: 120 | 240;
 };

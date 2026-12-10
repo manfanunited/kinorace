@@ -20,6 +20,18 @@ export type GameBonus = {
   timing: BonusTiming;
 };
 
+export const finalCellBacktrack: GameBonus = {
+  id: 'final-cell-backtrack',
+  category: 'neutral',
+  number: 0,
+  title: 'Ход назад броском кубика',
+  description: 'Брось один кубик и сделай ход назад. На клетке остановки просмотр не назначается.',
+  timing: 'instant',
+};
+
+export const finalCellBacktrackChance = 30;
+export const togetherTrapId = 'made-for-each-other';
+
 export type BonusRouletteRequest = {
   playerId: number;
   sectors?: GameBonus[];
@@ -27,7 +39,7 @@ export type BonusRouletteRequest = {
 };
 
 function themeTrapRestriction(first: string, second: string) {
-  return `Нельзя применить на клетку, на которой стоит игрок, которая скрыта туманом или на которой уже есть этот эффект либо «${first}» или «${second}».`;
+  return `Нельзя применить на клетку-переход, на занятую клетку или на клетку, где уже стоит эта ловушка, «${first}» или «${second}». Скрытые клетки можно выбрать только в зоне установки перед лидером.`;
 }
 
 const bonusDefinitions: Array<Pick<GameBonus, 'id' | 'category' | 'title' | 'description' | 'timing'>> = [
@@ -74,6 +86,7 @@ const bonusDefinitions: Array<Pick<GameBonus, 'id' | 'category' | 'title' | 'des
   { id: 'green-elephant', category: 'trap', title: 'Зелёного слоника заказывали?', description: 'Выбранный игрок вместо следующего тематического просмотра смотрит выбранный тобой тайтл.', timing: 'automatic' },
   { id: 'manipulator', category: 'trap', title: 'Манипулятор', description: `Выбери клетку и замени её тему на любую существующую. ${themeTrapRestriction('Рекомендации от Автора', 'Стариковская кинолента')}`, timing: 'automatic' },
   { id: 'thief-not-steal', category: 'trap', title: 'Жулик, не воруй', description: 'Выбери игрока и забери у него активный эффект, если у тебя ещё нет эффекта с таким названием.', timing: 'automatic' },
+  { id: togetherTrapId, category: 'trap', title: 'Мы просто созданы друг для друга', description: 'Притяни к себе игрока в пределах трёх шагов по общему маршруту и начни с ним совместный просмотр. Если он уже смотрит тайтл, он сначала закончит просмотр и прокрутит колесо приколов. Дополнительный просмотр доступен даже при исчерпанном дневном лимите.', timing: 'automatic' },
 ];
 
 export const gameBonuses: GameBonus[] = bonusDefinitions.map((bonus, index) => {

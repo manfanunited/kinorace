@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameBoard } from '../components/GameBoard';
 import { GameHeader } from '../components/GameHeader';
+import { RacePanel, useRaceCountdown } from './RacePanel';
 import { GameActionButton } from '../components/GameActionButton';
 import { GameInfoModal } from '../components/GameInfoModal';
 import { DiceTray } from '../components/DiceTray';
@@ -16,7 +17,8 @@ import { PlayerCustomization } from '../components/PlayerCustomization';
 import { boardCells } from '../game/model';
 import { boardThemeOptions } from '../game/cellRules';
 import { isBoardTrap } from '../game/effectState';
-import type { OnlinePlayer, ViewingAction } from '../game/online';
+import { togetherTrapId } from '../game/bonuses';
+import { dailyRollLimitMessage, type OnlinePlayer, type ViewingAction } from '../game/online';
 import { useMapDrag } from '../hooks/useMapDrag';
 import { api, ApiError, errorMessage } from './api';
 import { OnlineAdmin } from './OnlineAdmin';
@@ -27,7 +29,7 @@ import './online.css';
 type Me = { profile: OnlinePlayer | null };
 type ExpireSession = (message: string) => void;
 const expiredMessage = 'Сессия истекла. Открой актуальную личную ссылку.';
-const playerTrapIds = ['pickpocket', 'thief-not-steal', 'disorientation', 'negativist', 'green-elephant'];
+const playerTrapIds = ['pickpocket', 'thief-not-steal', 'disorientation', 'negativist', 'green-elephant', togetherTrapId];
 const placementThemes = [...boardThemeOptions().keys()].sort((left, right) => left.localeCompare(right, 'ru'));
 const unauthorized = (error: unknown) => error instanceof ApiError && error.status === 401;
 
@@ -108,13 +110,18 @@ function OnlineField({ profile, onEdit, onExpired }: {
   const [closedBonusWheel, setClosedBonusWheel] = useState<string | null>(null);
   const [closedChallenge, setClosedChallenge] = useState<string | null>(null);
   const [targetBonusId, setTargetBonusId] = useState<string | null>(null);
-  const [trapCells, setTrapCells] = useState<string[]>([]);
+  const [trapChoices, setTrapChoices] = useState<{ key: string; hidden: boolean }[]>([]);
+  const [trapBoardHeight, setTrapBoardHeight] = useState<number>();
   const [trapTheme, setTrapTheme] = useState('');
   const [openReview, setOpenReview] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [leaving, setLeaving] = useState(false);
   const mapDrag = useMapDrag();
   const { game, players, busy, error: turnError, animation, roll, perform } = useOnlineTurn(profile, onExpired);
+  const race = game?.race;
+  const countdown = useRaceCountdown(race);
+  const raceLocked = !race || race.phase === 'waiting' || race.phase === 'finished' ||
+    (race.phase === 'last-turns' && !race.remaining.includes(profile.id));
   const selected = players.find((player) => player.id === selectedId);
   const currentPlayer = players.find((player) => player.id === profile.id) ?? profile;
   const targetBonus = currentPlayer.activeBonuses?.find(({ id, effectId }) =>
@@ -124,6 +131,7 @@ function OnlineField({ profile, onEdit, onExpired }: {
     id === targetBonusId && isBoardTrap(effectId),
   );
   const requiredTrapCells = placementBonus?.effectId === 'sticky-slime' ? 2 : 1;
+  const trapCells = trapChoices.map(({ key }) => key);
   const pendingRoll = game?.pendingRoll;
   const reversePending = Boolean(game?.reversePending);
   const holdOnActive = Boolean(game?.holdOnUntil && Date.now() < game.holdOnUntil);
@@ -152,11 +160,13 @@ function OnlineField({ profile, onEdit, onExpired }: {
   const blockingNotice = Boolean(effectNotice || latestLoss);
   const showBonusWheel = bonusWheel && !blockingNotice && !waitingForReviews && !animation && bonusWheel.id !== closedBonusWheel;
   const showViewing = viewing && !blockingNotice && !sharedInvite && !waitingForTitle && branchChoice == null && (viewing.watching
-    ? openReview === viewing.id
+    ? openReview === viewing.id || (viewing.openReview && closedViewing !== viewing.id)
     : closedViewing !== viewing.id);
   const showChallenge = pendingChallenge && !blockingNotice && !viewing && !bonusWheel && !pendingRoll &&
     !reversePending && branchChoice == null && !waitingForReviews && pendingChallenge.awardId !== closedChallenge;
-  const actionLabel = busy === 'move' ? 'Игрок делает ход…'
+  const actionLabel = raceLocked ? (race?.phase === 'finished' ? 'Гонка завершена'
+    : race?.phase === 'last-turns' ? 'Ждём итогов' : 'Ждём начала гонки')
+    : busy === 'move' ? 'Игрок делает ход…'
     : blockingNotice ? 'Результат эффекта'
     : reversePending ? 'Бросить кубик назад'
     : branchChoice != null ? 'Выбрать путь'
@@ -174,14 +184,15 @@ function OnlineField({ profile, onEdit, onExpired }: {
     : viewing ? 'Выбрать параметры просмотра'
     : pendingChallenge ? 'Бонус ждёт'
     : atFinish ? 'Финиш'
-    : game?.movesLeft === 0 ? 'Дневные броски закончились'
+    : game?.movesLeft === 0 ? dailyRollLimitMessage
     : 'Бросить кубик';
   const holdOnBlocksRoll = holdOnActive && !pendingRoll &&
     (actionLabel === 'Бросить кубик' || actionLabel === 'Бросить кубик назад');
 
   function openTrap(bonusId: string) {
     setSelectedId(null);
-    setTrapCells([]);
+    setTrapChoices([]);
+    setTrapBoardHeight(undefined);
     setTrapTheme('');
     setTargetBonusId(bonusId);
   }
@@ -203,8 +214,12 @@ function OnlineField({ profile, onEdit, onExpired }: {
     <div className="app app--interior online-board">
       <GameBoard
         players={players}
+        fogPaths={game?.fogPaths ?? []}
+        fogFinished={race?.phase === 'finished'}
+        fogTrapAheadCells={game?.trapAheadCells}
         boardTraps={game?.boardTraps ?? []}
         trapPlacementActive={Boolean(placementBonus)}
+        placementTrap={placementBonus && isBoardTrap(placementBonus.effectId) ? placementBonus.effectId : undefined}
         selectedTrapCells={placementBonus ? trapCells : []}
         active={profile.id}
         isMoving={busy === 'move' || Boolean(animation)}
@@ -216,10 +231,11 @@ function OnlineField({ profile, onEdit, onExpired }: {
         onPlayerSelect={(player) => {
           if (!placementBonus) setSelectedId(player.id);
         }}
-        onTrapCellSelect={(cellKey) => {
+        onTrapCellSelect={(cellKey, hidden = false, boardHeight) => {
           if (!busy && placementBonus) {
-            setTrapCells((cells) => cells.includes(cellKey) ? cells.filter((key) => key !== cellKey)
-              : [...cells.slice(Math.max(0, cells.length + 1 - requiredTrapCells)), cellKey]);
+            setTrapBoardHeight(boardHeight);
+            setTrapChoices((cells) => cells.some(({ key }) => key === cellKey) ? cells.filter(({ key }) => key !== cellKey)
+              : [...cells.slice(Math.max(0, cells.length + 1 - requiredTrapCells)), { key: cellKey, hidden }]);
           }
         }}
         onMouseDown={mapDrag.handleMouseDown}
@@ -228,6 +244,7 @@ function OnlineField({ profile, onEdit, onExpired }: {
       />
       <GameHeader
         tab={section}
+        timer={countdown}
         openSection={(nextSection) => {
           setSelectedId(null);
           setSection(nextSection);
@@ -244,7 +261,7 @@ function OnlineField({ profile, onEdit, onExpired }: {
         showHoldOn={holdOnBlocksRoll}
         icon={(bonusWheel && !waitingForReviews) || actionLabel === 'Бонус ждёт' ? '🎉'
           : (viewing || waitingForReviews) && branchChoice == null && busy !== 'move' ? '🎬' : '🎲'}
-        disabled={!game || Boolean(busy) || blockingNotice || Boolean(placementBonus) || diceOpen || holdOnBlocksRoll ||
+        disabled={!game || raceLocked || Boolean(busy) || blockingNotice || Boolean(placementBonus) || diceOpen || holdOnBlocksRoll ||
           Boolean(pendingRoll) || Boolean(showViewing) || Boolean(showBonusWheel) || Boolean(showChallenge)
           || Boolean(sharedInvite) || waitingForTitle || waitingForReviews
           || branchChoice != null || (!reversePending && !viewing && !bonusWheel && !pendingChallenge && (atFinish || game.movesLeft === 0))}
@@ -262,7 +279,7 @@ function OnlineField({ profile, onEdit, onExpired }: {
         <p className="online-turn-error" role="alert">{error || turnError}</p>
       )}
       <DiceTray
-        isOpen={!blockingNotice && (Boolean(pendingRoll) || (diceOpen && !holdOnActive)) && !animation}
+        isOpen={!raceLocked && !blockingNotice && (Boolean(pendingRoll) || (diceOpen && !holdOnActive)) && !animation}
         isClosing={busy === 'move'}
         isRolling={busy === 'roll'}
         isReady={Boolean(pendingRoll)}
@@ -320,7 +337,7 @@ function OnlineField({ profile, onEdit, onExpired }: {
           error={turnError}
           close={() => {
             if (viewing.watching) setOpenReview(null);
-            else setClosedViewing(viewing.id);
+            setClosedViewing(viewing.id);
           }}
           act={async (action: ViewingAction) => {
             const result = await perform(action);
@@ -346,12 +363,19 @@ function OnlineField({ profile, onEdit, onExpired }: {
           onSpinRequest={async () => (await perform({ type: 'bonus-spin', wheelId: bonusWheel.id }))?.bonusWheel?.winnerId}
           onAward={async (winner) => {
             const result = await perform({ type: 'bonus-confirm', wheelId: bonusWheel.id });
+            if (result?.reversePending) setDiceDirection('backward');
             if (result && (playerTrapIds.includes(winner.id) || isBoardTrap(winner.id))) {
               openTrap(bonusWheel.id);
             }
           }}
         />
       )}
+      {race && !animation && busy !== 'move' && <RacePanel
+        race={race}
+        playerId={profile.id}
+        busy={Boolean(busy)}
+        onDecline={() => void perform({ type: 'decline-last-turn' })}
+      />}
       {showChallenge && (
         <BonusChallengeModal
           key={pendingChallenge.awardId}
@@ -393,7 +417,7 @@ function OnlineField({ profile, onEdit, onExpired }: {
           key={targetBonus.id}
           owner={currentPlayer}
           bonus={targetBonus}
-          players={players}
+          players={targetBonus.effectId === togetherTrapId ? players.filter(({ id }) => game?.togetherTargets.includes(id)) : players}
           busy={Boolean(busy)}
           actionError={turnError}
           chooseTitleType
@@ -407,6 +431,8 @@ function OnlineField({ profile, onEdit, onExpired }: {
               result = await perform({ type: 'steal-bonus', ...target, stolenId });
             } else if (targetBonus.effectId === 'negativist') {
               result = await perform({ type: 'place-negativist', ...target });
+            } else if (targetBonus.effectId === togetherTrapId) {
+              result = await perform({ type: 'place-together-trap', ...target });
             } else if (targetBonus.effectId === 'green-elephant' && customTitle && customType) {
               result = await perform({
                 type: 'place-green-elephant', ...target,
@@ -423,6 +449,7 @@ function OnlineField({ profile, onEdit, onExpired }: {
         <TrapPlacementPanel
           bonus={placementBonus}
           selectedCells={trapCells}
+          hiddenCells={trapChoices.filter(({ hidden }) => hidden).map(({ key }) => key)}
           requiredCells={requiredTrapCells}
           error={turnError}
           busy={Boolean(busy)}
@@ -433,6 +460,7 @@ function OnlineField({ profile, onEdit, onExpired }: {
           onConfirm={async () => {
             const result = await perform({
               type: 'place-board-trap', bonusId: placementBonus.id, cellKeys: trapCells,
+              boardHeight: trapBoardHeight,
               ...(trapTheme ? { theme: trapTheme } : {}),
             });
             if (result) setTargetBonusId(null);

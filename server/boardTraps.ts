@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { boardThemeOptions, type CellContentType } from '../src/game/cellRules.ts';
 import { conflictsWithBoardTrap, isThemeTrap, themeTrapIds, themeTrapPresets, type BoardTrap, type BoardTrapKind } from '../src/game/effectState.ts';
 import type { BoardPosition } from '../src/game/forwardMovement.ts';
-import { boardCells, branchConfigs, routeCells } from '../src/game/model.ts';
+import { boardCellKey, isTransitionTrapCell, isTrapBoardCell, trapTrackDistances, trapTracks } from '../src/game/boardTrapTargets.ts';
 import { GameConflict } from './viewing.ts';
 
 type TrapRow = {
@@ -16,21 +16,9 @@ type TrapRow = {
   placed_at: string;
 };
 
-export function boardCellKey(position: BoardPosition) {
-  return position.routePosition ? `route:${position.routePosition}` : `board:${position.position}`;
-}
-
 export type TrappedTheme = { theme: string; contentType: CellContentType; trapTitle: string };
 
-const mainTrack = boardCells.map(({ id }) => `board:${id}`);
-const easyTracks = branchConfigs.map(({ entry, long, checkpoint }) =>
-  [`board:${entry}`, ...long.map((id) => `route:${id}`), `board:${checkpoint}`]);
-const tracks = [mainTrack, ...easyTracks];
-
-function trackDistances(from: string, to: string) {
-  return tracks.filter((track) => track.includes(from) && track.includes(to))
-    .map((track) => track.indexOf(to) - track.indexOf(from));
-}
+const [mainTrack, ...easyTracks] = trapTracks;
 
 export function createBoardTrapStore(db: DatabaseSync) {
   const themes = boardThemeOptions();
@@ -45,7 +33,7 @@ export function createBoardTrapStore(db: DatabaseSync) {
 
   function place(ownerId: number, effectId: BoardTrapKind, cellKeys: string[], selectedTheme?: string) {
     if (effectId === 'sticky-slime'
-      ? cellKeys.length !== 2 || !trackDistances(cellKeys[0], cellKeys[1]).some((distance) => Math.abs(distance) === 1)
+      ? cellKeys.length !== 2 || !trapTrackDistances(cellKeys[0], cellKeys[1]).some((distance) => Math.abs(distance) === 1)
       : cellKeys.length !== 1) {
       throw new GameConflict(effectId === 'sticky-slime' ? 'Выбери две соседние клетки.' : 'Выбери одну клетку.');
     }
@@ -53,9 +41,10 @@ export function createBoardTrapStore(db: DatabaseSync) {
       .map(({ position, route_state }) => boardCellKey({ ...JSON.parse(String(route_state)), position })));
     const checkExisting = db.prepare('SELECT effect_id FROM board_traps WHERE cell_key = ?');
     for (const cellKey of cellKeys) {
-      const allowedCell = mainTrack.includes(cellKey) ||
-        routeCells.some(({ id, route }) => route === 'long' && cellKey === `route:${id}`);
-      if (!allowedCell) throw new GameConflict('На этой клетке нельзя установить ловушку.');
+      if (!isTrapBoardCell(cellKey)) throw new GameConflict('На этой клетке нельзя установить ловушку.');
+      if (isThemeTrap(effectId) && isTransitionTrapCell(cellKey)) {
+        throw new GameConflict('Ловушки, которые меняют тему, нельзя ставить на клетку-переход.');
+      }
       if (effectId !== 'one-way-magnet' && occupied.has(cellKey)) throw new GameConflict('Эта клетка занята игроком.');
       if (checkExisting.all(cellKey).some(({ effect_id }) => conflictsWithBoardTrap(effectId, String(effect_id)))) {
         throw new GameConflict(isThemeTrap(effectId)
@@ -70,7 +59,7 @@ export function createBoardTrapStore(db: DatabaseSync) {
         throw new GameConflict('Магнит нельзя установить на клетках 95–100.');
       }
       const tooClose = db.prepare("SELECT cell_key FROM board_traps WHERE effect_id = 'one-way-magnet'").all()
-        .some(({ cell_key }) => trackDistances(cellKey, String(cell_key)).some((distance) => Math.abs(distance) < 4));
+        .some(({ cell_key }) => trapTrackDistances(cellKey, String(cell_key)).some((distance) => Math.abs(distance) < 4));
       if (tooClose) throw new GameConflict('До другого магнита должно быть не меньше четырёх клеток.');
     }
 
@@ -107,6 +96,13 @@ export function createBoardTrapStore(db: DatabaseSync) {
     return magnet && { ...magnet, distance: index - track.indexOf(magnet.cell_key) };
   }
 
-  return { list, place, takeSlime: (position: BoardPosition) => take(position, ['sticky-slime']),
+  function takeAll(position: BoardPosition) {
+    const key = boardCellKey(position);
+    const traps = db.prepare('SELECT * FROM board_traps WHERE cell_key = ? ORDER BY rowid').all(key) as TrapRow[];
+    if (traps.length) db.prepare('DELETE FROM board_traps WHERE cell_key = ?').run(key);
+    return traps;
+  }
+
+  return { list, place, takeAll, takeSlime: (position: BoardPosition) => take(position, ['sticky-slime']),
     takeTheme: (position: BoardPosition) => take(position, themeTrapIds), takeMagnet };
 }

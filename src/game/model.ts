@@ -68,7 +68,7 @@ export type PlayerBonus = {
   timing: BonusTiming;
   receivedAt: string;
   effectId: string;
-  source?: 'wheel' | 'player' | 'cell-trap' | 'transfer';
+  source?: 'wheel' | 'player' | 'cell-trap' | 'transfer' | 'admin';
   ownerPlayerId?: number;
   targetPlayerId?: number;
   targetCell?: string;

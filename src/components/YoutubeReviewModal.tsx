@@ -6,10 +6,11 @@ type Props = {
   actionError?: string;
   busy?: boolean;
   onClose: () => void;
+  onSkip?: () => void;
   onSubmit: (links: string[], rating: number, review: string) => void;
 };
 
-export function YoutubeReviewModal({ theme, onClose, onSubmit, actionError, busy }: Props) {
+export function YoutubeReviewModal({ theme, onClose, onSubmit, onSkip, actionError, busy }: Props) {
   const [links, setLinks] = useState(['']);
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState<number | null>(null);
@@ -122,7 +123,10 @@ export function YoutubeReviewModal({ theme, onClose, onSubmit, actionError, busy
             />
           </label>
           {(error || actionError) && <p className="film-review__error" role="alert">{error || actionError}</p>}
-          <button className="gold-primary-action" type="submit" disabled={busy}>Просмотрено</button>
+          <div className="film-review__actions">
+            {onSkip && <button className="film-result__secondary-action" type="button" disabled={busy} onClick={onSkip}>Не посмотрел</button>}
+            <button className="gold-primary-action" type="submit" disabled={busy}>Просмотрено</button>
+          </div>
         </form>
       </section>
     </div>

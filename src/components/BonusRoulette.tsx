@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
+import { wheelLabelStyle } from '../game/wheelLabels';
 import {
   bonusCategoryColors,
+  finalCellBacktrack,
+  finalCellBacktrackChance,
   gameBonuses,
   type BonusRouletteRequest,
   type GameBonus,
@@ -30,8 +33,7 @@ function shuffleBonuses(request: BonusRouletteRequest) {
   return shuffled;
 }
 
-function getTargetRotation(current: number, winnerIndex: number, sectorAngle: number) {
-  const sliceCenter = winnerIndex * sectorAngle + sectorAngle / 2;
+function getTargetRotation(current: number, sliceCenter: number) {
   const alignment = (360 - ((current + sliceCenter) % 360)) % 360;
   return current + 360 * 9 + alignment;
 }
@@ -47,10 +49,19 @@ function getSectorLabel(bonus: GameBonus) {
 
 export function BonusRoulette({ request, playerName, onClose, onAward, savedWinnerId, onSpinRequest, busy, error, kinoVidX }: BonusRouletteProps) {
   const [sectors] = useState(() => onSpinRequest ? request.sectors || [] : shuffleBonuses(request));
+  const specialAngle = sectors.some(({ id }) => id === finalCellBacktrack.id) ? 360 * finalCellBacktrackChance / 100 : 0;
+  let nextStart = 0;
+  const slices = sectors.map((bonus) => {
+    const start = nextStart;
+    const angle = sectors.length === 1 ? 360 : bonus.id === finalCellBacktrack.id
+      ? specialAngle : (360 - specialAngle) / (sectors.length - Number(specialAngle > 0));
+    nextStart += angle;
+    return { start, end: nextStart, center: start + angle / 2 };
+  });
   const savedIndex = sectors.findIndex((sector) => sector.id === savedWinnerId);
   const [phase, setPhase] = useState<Phase>(() => savedIndex >= 0 ? 'result' : 'ready');
   const [rotation, setRotation] = useState(() => savedIndex >= 0
-    ? getTargetRotation(0, savedIndex, 360 / sectors.length) % 360 : 0);
+    ? getTargetRotation(0, slices[savedIndex].center) % 360 : 0);
   const [winner, setWinner] = useState<GameBonus | null>(() => sectors[savedIndex] ?? null);
   const wheelRef = useRef<HTMLDivElement>(null);
   const rotationRef = useRef(0);
@@ -67,7 +78,7 @@ export function BonusRoulette({ request, playerName, onClose, onAward, savedWinn
       : Math.floor(Math.random() * sectors.length);
     if (winnerIndex < 0) return;
     const selectedBonus = sectors[winnerIndex];
-    const nextRotation = getTargetRotation(rotationRef.current, winnerIndex, 360 / sectors.length);
+    const nextRotation = getTargetRotation(rotationRef.current, slices[winnerIndex].center);
 
     setWinner(selectedBonus);
     setPhase('spinning');
@@ -84,9 +95,7 @@ export function BonusRoulette({ request, playerName, onClose, onAward, savedWinn
 
   const colorStops = sectors
     .map((bonus, index) => {
-      const sectorAngle = 360 / sectors.length;
-      const start = index * sectorAngle;
-      const end = (index + 1) * sectorAngle;
+      const { start, end } = slices[index];
       return `${getSectorColor(bonus, index)} ${start + 0.4}deg ${end - 0.4}deg, #fff1c6 ${end - 0.4}deg ${end}deg`;
     })
     .join(', ');
@@ -115,12 +124,10 @@ export function BonusRoulette({ request, playerName, onClose, onAward, savedWinn
               <span
                 key={bonus.id}
                 className="film-wheel__label bonus-wheel__label"
-                style={{
-                  transform: `rotate(${index * (360 / sectors.length) + (180 / sectors.length)}deg) translateY(calc(var(--wheel-size) * -0.34)) rotate(90deg)`,
-                }}
+                style={wheelLabelStyle(slices[index].center, slices[index].end - slices[index].start)}
                 title={bonus.title}
               >
-                {getSectorLabel(bonus)}
+                <span className="film-wheel__label-text">{getSectorLabel(bonus)}</span>
               </span>
             ))}
             <div className="film-wheel__hub bonus-wheel__hub"><Sparkles size={28} /></div>

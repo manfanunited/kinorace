@@ -4,7 +4,7 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-  if (!Number.isInteger(version) || version < 0 || version > 24) {
+  if (!Number.isInteger(version) || version < 0 || version > 28) {
     db.close();
     throw new Error('Неподдерживаемая версия базы.');
   }
@@ -386,6 +386,88 @@ export function openDatabase(path: string) {
       ) STRICT;
       CREATE INDEX personal_traps_target ON personal_traps(target_id);
       PRAGMA user_version = 24;
+      COMMIT;
+    `);
+  }
+  if (version < 25) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE race (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        duration_seconds INTEGER NOT NULL DEFAULT 2678400,
+        deadline INTEGER,
+        ended_at INTEGER,
+        winner_id INTEGER,
+        reason TEXT CHECK (reason IN ('finish', 'time')),
+        results TEXT
+      ) STRICT;
+      INSERT INTO race (id) VALUES (1);
+      CREATE TABLE race_last_turns (
+        player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+        roll_id TEXT
+      ) STRICT;
+      PRAGMA user_version = 25;
+      COMMIT;
+    `);
+  }
+  if (version < 26) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      // Some local databases were created while the race tables were still being developed.
+      if (!db.prepare('PRAGMA table_info(race_last_turns)').all().some(({ name }) => name === 'roll_id')) {
+        db.exec('ALTER TABLE race_last_turns ADD COLUMN roll_id TEXT');
+      }
+      if (!db.prepare('PRAGMA table_info(race)').all().some(({ name }) => name === 'ended_at')) {
+        db.exec('ALTER TABLE race ADD COLUMN ended_at INTEGER');
+        db.prepare(`
+          UPDATE race
+          SET ended_at = CASE WHEN reason = 'time' THEN deadline ELSE COALESCE(
+            (SELECT CAST(unixepoch(completed_at, 'subsec') * 1000 AS INTEGER)
+             FROM rolls WHERE player_id = winner_id AND cell_label = '101'
+             ORDER BY completed_at DESC LIMIT 1), ?) END
+          WHERE winner_id IS NOT NULL
+        `).run(Date.now());
+      }
+      db.exec('PRAGMA user_version = 26; COMMIT;');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  if (version < 27) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE bonus_wheels ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1));
+      CREATE TABLE fog_paths (
+        from_cell TEXT NOT NULL,
+        to_cell TEXT NOT NULL,
+        animation TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (from_cell, to_cell, animation)
+      ) STRICT;
+      INSERT OR IGNORE INTO fog_paths (from_cell, to_cell)
+        SELECT key, key FROM (
+          SELECT COALESCE('route:' || json_extract(route_state, '$.routePosition'), 'board:' || position) AS key
+          FROM players WHERE name IS NOT NULL
+          UNION
+          SELECT 'board:' || cell_label FROM rolls
+          WHERE completed_at IS NOT NULL AND cell_label <> '' AND cell_label NOT GLOB '*[^0-9]*'
+        );
+      PRAGMA user_version = 27;
+      COMMIT;
+    `);
+  }
+  if (version < 28) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE game_effect_state ADD COLUMN daily_limit_enabled INTEGER NOT NULL DEFAULT 1
+        CHECK (daily_limit_enabled IN (0, 1));
+      CREATE TABLE forced_watches (
+        target_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+        host_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+        host_task_id TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX forced_watches_host ON forced_watches(host_id);
+      PRAGMA user_version = 28;
       COMMIT;
     `);
   }

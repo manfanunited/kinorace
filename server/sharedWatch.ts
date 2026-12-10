@@ -51,7 +51,8 @@ export function createSharedWatchStore(db: DatabaseSync, viewing: ReturnType<typ
     for (const candidate of candidates) {
       if (cellKey(candidate.position, JSON.parse(candidate.route_state).routePosition) !== cellKey(player.position, player.routePosition)) continue;
       const other: OnlineViewing = JSON.parse(candidate.state);
-      if (other.skipping || other.forcedTitle || other.theme !== task.theme || (other.contentType === 'youtube') !== (task.contentType === 'youtube')) continue;
+      if (other.skipping || other.forcedTitle || other.adminAssigned || other.theme !== task.theme ||
+        (other.contentType === 'youtube') !== (task.contentType === 'youtube')) continue;
       const group = candidate.group_id ? groupFor(candidate.id) : undefined;
       if (group?.closed) continue;
       const hostId = group?.host_id ?? candidate.id;
@@ -105,6 +106,27 @@ export function createSharedWatchStore(db: DatabaseSync, viewing: ReturnType<typ
     return !group.closed && !members(group.id).some((member) => viewing.read(member.player_id)?.watching);
   }
 
+  function forceJoin(playerId: number, hostId: number, hostTask: OnlineViewing, guestTaskId: string) {
+    const currentGroup = groupFor(hostId);
+    if (currentGroup && (currentGroup.host_id !== hostId || currentGroup.closed)) {
+      throw new GameConflict('Совместный просмотр уже закрыт.');
+    }
+    leave(playerId);
+    const groupId = currentGroup?.id ?? randomUUID();
+    if (!currentGroup) {
+      db.prepare('INSERT INTO shared_watches (id, host_id, movie) VALUES (?, ?, ?)')
+        .run(groupId, hostId, hostTask.movie ? JSON.stringify(hostTask.movie) : null);
+      db.prepare('INSERT INTO shared_watch_members (player_id, group_id) VALUES (?, ?)').run(hostId, groupId);
+    }
+    viewing.save(playerId, {
+      id: guestTaskId, theme: hostTask.theme, cellLabel: hostTask.cellLabel,
+      contentType: hostTask.contentType, isPenalty: hostTask.isPenalty, isFinalZone: hostTask.isFinalZone,
+      movie: hostTask.movie, sharedDuration: hostTask.sharedDuration ?? hostTask.duration,
+      sharedDeclined: true, sharedTitle: Boolean(hostTask.movie), forcedShared: true,
+    });
+    db.prepare('INSERT INTO shared_watch_members (player_id, group_id) VALUES (?, ?)').run(playerId, groupId);
+  }
+
   function publish(group: Group, task: OnlineViewing) {
     const movie = task.movie ? JSON.stringify(task.movie) : null;
     if (movie === group.movie) return;
@@ -145,5 +167,5 @@ export function createSharedWatchStore(db: DatabaseSync, viewing: ReturnType<typ
     finalize(group.id);
   }
 
-  return { groupFor, invite, choose, publish, canReroll, review, leave };
+  return { groupFor, invite, choose, forceJoin, publish, canReroll, review, leave };
 }

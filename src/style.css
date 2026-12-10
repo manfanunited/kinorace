@@ -428,6 +428,8 @@ button {
    right: 24px;
    bottom: 24px;
    width: min(360px, calc(100vw - 32px));
+   max-height: calc(100dvh - 48px);
+   overflow-y: auto;
    display: flex;
    flex-direction: column;
    gap: 10px;
@@ -530,6 +532,47 @@ button {
 /* =========================
      Слой 10 — фишки игроков
 ========================= */
+.board-fog {
+   position: absolute;
+   inset: 0;
+   z-index: 22;
+   width: 100%;
+   height: 100%;
+   pointer-events: none;
+   transition: opacity .8s ease;
+}
+
+.board-fog--finished {
+   opacity: .06;
+}
+
+.board-fog-targets {
+   position: absolute;
+   z-index: 23;
+   inset: 0;
+   pointer-events: none;
+}
+
+.board-fog-target {
+   position: absolute;
+   width: 20px;
+   height: 20px;
+   transform: translate(-50%, -50%);
+   padding: 0;
+   border: 2px solid #ffe16b;
+   border-radius: 50%;
+   background: transparent;
+   pointer-events: auto;
+   cursor: crosshair;
+}
+
+.board-fog-target:hover,
+.board-fog-target:focus-visible,
+.board-fog-target[aria-pressed='true'] {
+   border-color: #ffe16b;
+   box-shadow: 0 0 0 2px #ffe16b80, 0 0 9px #ffe16b99;
+}
+
 .board-layer {
    position: absolute;
    inset: 0;
@@ -539,6 +582,7 @@ button {
 
 .token {
    position: absolute;
+   z-index: var(--token-layer, 10);
    width: 42px;
    height: 54px;
    display: block;
@@ -554,6 +598,11 @@ button {
    transition:
       left .38s cubic-bezier(.2,.8,.2,1),
       top .38s cubic-bezier(.2,.8,.2,1);
+}
+
+.token:hover,
+.token:focus-visible {
+   z-index: 30;
 }
 
 /* Маркер скатывается по спиральной горке */
@@ -913,7 +962,9 @@ button {
    z-index: 1200;
    inset: 0;
    display: grid;
-   place-items: center;
+   align-items: safe center;
+   justify-items: center;
+   overflow-y: auto;
    padding: 24px;
    background: rgba(12, 10, 8, 0.78);
    backdrop-filter: blur(7px);
@@ -1476,6 +1527,59 @@ button {
    line-height: 1.65;
 }
 
+.rules-layout {
+   display: grid;
+   grid-template-columns: minmax(155px, 200px) minmax(0, 1fr);
+   align-items: start;
+   gap: 16px;
+}
+
+.rules-nav {
+   position: sticky;
+   top: 0;
+   display: grid;
+   gap: 4px;
+   max-height: calc(100dvh - 108px);
+   overflow: auto;
+   padding: 10px;
+   border: 1px solid #9a773c;
+   border-radius: 12px;
+   background: #232027;
+   scrollbar-width: thin;
+   scrollbar-color: #c99b42 #171820;
+}
+
+.rules-nav a {
+   padding: 6px 8px;
+   border-radius: 6px;
+   color: #f3d98f;
+   font-size: 13px;
+   text-decoration: none;
+}
+
+.rules-nav a:hover,
+.rules-nav a:focus-visible {
+   background: #634925;
+}
+
+.rules-content [id] {
+   scroll-margin-top: 8px;
+}
+
+@media (max-width: 620px) {
+   .rules-layout {
+      grid-template-columns: minmax(0, 1fr);
+   }
+   .rules-nav {
+      display: flex;
+      white-space: nowrap;
+      padding: 6px;
+   }
+   .rules-content [id] {
+      scroll-margin-top: 58px;
+   }
+}
+
 .rules-content p,
 .rules-content ul,
 .rules-content ol {
@@ -1926,6 +2030,22 @@ button {
    transform: translateY(-1px);
 }
 
+.kinogonka-header .header-nav-button {
+   color: #fff4d8;
+   background: linear-gradient(135deg, rgba(91, 62, 33, .90), rgba(54, 39, 31, .88));
+}
+
+.kinogonka-header .header-nav-button:hover,
+.kinogonka-header .header-nav-button.is-active {
+   background: linear-gradient(135deg, rgba(136, 94, 44, .95), rgba(87, 57, 34, .94));
+}
+
+.kinogonka-brand {
+   display: grid;
+   flex-shrink: 0;
+   font-size: clamp(19px, 2vw, 27px);
+}
+
 .kinogonka-title {
    display: flex;
    align-items: center;
@@ -1938,7 +2058,7 @@ button {
    background: linear-gradient(135deg, #ffe7a0, #d99b2b 55%, #f5d477);
    color: #38240a;
    box-shadow: 0 4px 0 #93621d, 0 8px 20px rgba(0, 0, 0, 0.2);
-   font-size: clamp(19px, 2vw, 27px);
+   font-size: inherit;
    font-weight: 900;
    letter-spacing: 0.02em;
    cursor: pointer;
@@ -2007,7 +2127,8 @@ button {
    inset: 0;
    z-index: 2000;
    display: grid;
-   place-items: center;
+   align-items: safe center;
+   justify-items: center;
    padding: 20px;
    overflow-y: auto;
    background: rgba(13, 10, 7, 0.72);
@@ -2673,6 +2794,11 @@ button {
    background: #593919;
 }
 
+.player-profile__effect-copy .player-profile__effect-source--admin {
+   color: #ffe4a1;
+   background: #54401e;
+}
+
 .player-profile__placeholder-note {
    padding-top: 12px;
    border-top: 1px solid rgba(218, 180, 94, 0.18);
@@ -2720,7 +2846,7 @@ button {
       justify-content: center;
       gap: 10px;
    }
-   .kinogonka-title {
+   .kinogonka-brand {
       order: -1;
       width: 100%;
    }
@@ -2798,8 +2924,9 @@ button {
    z-index: 5000;
    inset: 0;
    display: grid;
-   place-items: center;
-   overflow: hidden;
+   align-items: safe center;
+   justify-items: center;
+   overflow: hidden auto;
    padding: 24px;
    background: radial-gradient(circle at 50% 42%, rgba(92, 65, 35, 0.96), rgba(17, 18, 24, 0.99) 68%);
    color: #fff;
@@ -3063,11 +3190,11 @@ button {
    z-index: 1;
    top: 50%;
    left: 50%;
-   width: 150px;
-   height: 32px;
+   width: min(150px, calc(var(--wheel-size) * .23));
+   height: min(32px, var(--wheel-label-height));
    display: grid;
    place-items: center;
-   margin: -16px 0 0 -75px;
+   margin: 0;
    overflow: hidden;
    color: #fffdf3;
    font-size: clamp(8px, 0.85vw, 12px);
@@ -3081,11 +3208,11 @@ button {
 .film-wheel__label-text {
    display: -webkit-box;
    width: 100%;
-   max-height: 2.3em;
+   max-height: min(calc(var(--wheel-label-lines, 2) * 1.15em), var(--wheel-label-height));
    overflow: hidden;
    -webkit-box-orient: vertical;
-   -webkit-line-clamp: 2;
-   line-clamp: 2;
+   -webkit-line-clamp: var(--wheel-label-lines, 2);
+   line-clamp: var(--wheel-label-lines, 2);
    text-overflow: ellipsis;
    overflow-wrap: anywhere;
 }
@@ -3135,7 +3262,7 @@ button {
 .film-roulette__close {
    position: absolute;
    top: 4px;
-   right: clamp(-212px, calc(274px - 25.3vw), -12px);
+   right: 12px;
    width: 42px;
    height: 42px;
    display: grid;
@@ -3393,9 +3520,6 @@ button {
       width: var(--wheel-size);
    }
    .film-wheel__label {
-      width: 110px;
-      height: 28px;
-      margin: -14px 0 0 -55px;
       font-size: 8px;
    }
    .film-result__details {
@@ -3731,9 +3855,7 @@ button {
 }
 
 .bonus-wheel__label {
-   width: 118px;
-   height: 26px;
-   margin: -13px 0 0 -59px;
+   width: min(118px, calc(var(--wheel-size) * .23));
    font-size: clamp(7px, 0.68vw, 10px);
 }
 
@@ -3748,6 +3870,8 @@ button {
    top: 50%;
    left: 50%;
    width: min(300px, 70%);
+   max-height: calc(100% - 32px);
+   overflow-y: auto;
    display: flex;
    flex-direction: column;
    align-items: center;

@@ -44,6 +44,7 @@ const targetLabels: Record<string, string> = {
   'green-elephant': 'На выбранного игрока',
   manipulator: 'На клетку поля',
   'thief-not-steal': 'На выбранного игрока',
+  'made-for-each-other': 'На выбранного игрока',
 };
 
 const effectArt: Record<string, string> = {
@@ -59,6 +60,7 @@ const effectArt: Record<string, string> = {
   pickpocket: '🥷', 'sticky-slime': '🟢', negativist: '👿',
   'one-way-magnet': '🧲', 'author-recommendation': '🎥', 'old-tape': '📼',
   'green-elephant': '🐘', manipulator: '🎛️', 'thief-not-steal': '🦹',
+  'made-for-each-other': '🫂',
 };
 
 export function EffectCards() {

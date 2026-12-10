@@ -6,6 +6,7 @@ import type { BonusAction, LuckWheelEntry, OnlineGame, OnlinePlayer, ViewingActi
 import { api, ApiError, errorMessage } from './api';
 
 type Action =
+  | { type: 'decline-last-turn' }
   | { type: 'roll'; id: string; previousMoveId: string | null; reverse: boolean }
   | { type: 'move'; rollId: string }
   | { type: 'choose-branch'; entry: number; kind: BranchKind }
@@ -15,8 +16,9 @@ type Action =
   | { type: 'steal-bonus'; bonusId: string; targetId: number; stolenId: string }
   | { type: 'place-disorientation'; bonusId: string; targetId: number; values: [number, number] }
   | { type: 'place-negativist'; bonusId: string; targetId: number }
+  | { type: 'place-together-trap'; bonusId: string; targetId: number }
   | { type: 'place-green-elephant'; bonusId: string; targetId: number; entry: LuckWheelEntry }
-  | { type: 'place-board-trap'; bonusId: string; cellKeys: string[]; theme?: string }
+  | { type: 'place-board-trap'; bonusId: string; cellKeys: string[]; theme?: string; boardHeight?: number }
   | { type: 'complete-bonus-challenge'; bonusId: string; value: number | null }
   | { type: 'arm-two-for-one'; bonusId: string }
   | { type: 'acknowledge-bonus-losses'; throughId: number }

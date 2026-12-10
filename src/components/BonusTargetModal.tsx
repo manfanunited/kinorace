@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { Player, PlayerBonus } from '../game/model';
-import { canStealBonus } from '../game/bonuses';
+import { canStealBonus, togetherTrapId } from '../game/bonuses';
 import type { CustomTitleType } from '../game/customWheelMovie';
 
 type Props = {
@@ -88,7 +88,9 @@ export function BonusTargetModal({ owner, bonus, players, busy, actionError, cho
         <div className="film-result__topline"><p>УСТАНОВКА ЛОВУШКИ</p></div>
         <h1>{bonus.title}</h1>
         <p>{bonus.description}</p>
-        <p>Ловушку можно применить в любой момент. Если закрыть это окно, она останется во вкладке «Действующие эффекты» твоего профиля.</p>
+        <p>{effectId === togetherTrapId ? 'Примени ловушку во время выбора или просмотра своего тайтла.' : 'Ловушку можно применить в любой момент.'}
+          {' '}Если закрыть окно, она останется во вкладке «Действующие эффекты».</p>
+        {effectId === togetherTrapId && !eligibleTargets.length && <p>Сейчас нет подходящих игроков в пределах трёх шагов.</p>}
         <form className="film-review__form" onSubmit={submit}>
           <label className="film-review__review-field">
             <span>Выбери игрока</span>

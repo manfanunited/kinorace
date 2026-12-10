@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { maxOnlinePlayers, type LuckWheelEntry } from '../src/game/online.ts';
+import { adminPlayerStages, maxOnlinePlayers, type AdminPlayerStage, type LuckWheelEntry } from '../src/game/online.ts';
 import { playerIcons } from '../src/game/playerIcons.ts';
 import { loadCredentials, newToken, tokenHash, validToken } from './credentials.ts';
 import { openDatabase } from './database.ts';
@@ -137,7 +137,12 @@ function listSlots() {
   const slots = db.prepare('SELECT id, name, invite_encrypted, position, route_state FROM players ORDER BY id').all() as SlotRow[];
   return slots.map(({ id, name, invite_encrypted, position, route_state }) => {
     const route = JSON.parse(route_state).routePosition;
-    return { id, name, inviteToken: credentials.decryptToken(invite_encrypted), destination: route ? `route:${route}` : `main:${position}` };
+    return {
+      id, name, inviteToken: credentials.decryptToken(invite_encrypted),
+      destination: route ? `route:${route}` : `main:${position}`,
+      ...game.adminPlayerState(id),
+      bonuses: game.adminBonuses(id),
+    };
   });
 }
 
@@ -188,10 +193,47 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
 
   if (role === 'admin') {
+    if (method === 'POST' && path === '/api/admin/reset-progress') {
+      const { confirm } = await readBody(request);
+      if (!getSession(request, 'admin')) throw new RequestError(401, 'Вход требуется.');
+      if (confirm !== 'reset-progress') throw new RequestError(400, 'Подтверди сброс прогресса.');
+      const race = game.resetProgress();
+      return send(response, 200, { race, slots: listSlots() });
+    }
+    const adminBonus = path.match(/^\/api\/admin\/players\/(\d+)\/bonuses$/);
+    if (method === 'POST' && adminBonus) {
+      const { action, bonusId } = await readBody(request);
+      if (!getSession(request, 'admin')) throw new RequestError(401, 'Вход требуется.');
+      if ((action !== 'grant' && action !== 'remove') || typeof bonusId !== 'string' || !bonusId || bonusId.length > 100) {
+        throw new RequestError(400, 'Выбери бонус и действие.');
+      }
+      game.manageAdminBonus(Number(adminBonus[1]), action, bonusId);
+      return send(response, 200, { slots: listSlots() });
+    }
+    if (method === 'GET' && path === '/api/admin/race') {
+      return send(response, 200, { race: game.race(), dailyLimitEnabled: game.dailyLimitEnabled() });
+    }
+    if (method === 'POST' && path === '/api/admin/daily-limit') {
+      const { enabled } = await readBody(request);
+      if (!getSession(request, 'admin')) throw new RequestError(401, 'Вход требуется.');
+      if (typeof enabled !== 'boolean') throw new RequestError(400, 'Не удалось изменить дневной лимит.');
+      game.setDailyLimit(enabled);
+      return send(response, 200, { dailyLimitEnabled: game.dailyLimitEnabled() });
+    }
+    if (method === 'POST' && path === '/api/admin/race') {
+      const { action, durationSeconds } = await readBody(request);
+      if (!getSession(request, 'admin')) throw new RequestError(401, 'Вход требуется.');
+      if (action !== 'start' && action !== 'save' && action !== 'finish') {
+        throw new RequestError(400, 'Неизвестное действие с гонкой.');
+      }
+      return send(response, 200, { race: game.manageRace(action, typeof durationSeconds === 'number' ? durationSeconds : undefined) });
+    }
     if (method === 'GET' && path === '/api/admin/players') {
       return send(response, 200, { slots: listSlots() });
     }
     if (method === 'POST' && path === '/api/admin/players') {
+      const { phase } = game.race();
+      if (phase === 'last-turns' || phase === 'finished') throw new RequestError(409, 'Состав участников уже зафиксирован.');
       const { changes } = db.prepare(`
         INSERT INTO players (id, invite_hash, invite_encrypted)
         SELECT last_id + 1, ?, ? FROM player_id_counter WHERE (SELECT COUNT(*) FROM players) < ?
@@ -199,14 +241,32 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       if (!changes) throw new RequestError(409, 'Все 10 слотов уже созданы.');
       return send(response, 201, { slots: listSlots() });
     }
-    const adminAction = path.match(/^\/api\/admin\/players\/(\d+)\/(move|remove)$/);
+    const adminAction = path.match(/^\/api\/admin\/players\/(\d+)\/(move|remove|reset-cell)$/);
     if (method === 'POST' && adminAction) {
       const id = Number(adminAction[1]);
-      if (adminAction[2] === 'move') {
-        const { destination } = await readBody(request);
-        if (!getSession(request, 'admin')) throw new RequestError(401, 'Вход требуется.');
+      const action = adminAction[2];
+      const body = action === 'move' ? await readBody(request) : {};
+      if (!getSession(request, 'admin')) throw new RequestError(401, 'Вход требуется.');
+      const { phase } = game.race();
+      if (action === 'remove' && (phase === 'last-turns' || phase === 'finished')) {
+        throw new RequestError(409, 'Состав участников уже зафиксирован.');
+      }
+      if (action === 'move') {
+        const { destination, stage = 'roll', title, contentType, duration } = body;
         if (typeof destination !== 'string') throw new RequestError(400, 'Выбери клетку.');
-        game.moveFromAdmin(id, destination);
+        if (typeof stage !== 'string' || !Object.hasOwn(adminPlayerStages, stage)) {
+          throw new RequestError(400, 'Выбери существующий этап.');
+        }
+        if (title !== undefined && (typeof title !== 'string' || title.trim().length > 160)) {
+          throw new RequestError(400, 'Название тайтла должно быть не длиннее 160 символов.');
+        }
+        game.moveFromAdmin(id, {
+          destination, stage: stage as AdminPlayerStage, title,
+          contentType: contentType === 'movie' || contentType === 'series' ? contentType : undefined,
+          duration: duration === 120 || duration === 240 ? duration : undefined,
+        });
+      } else if (action === 'reset-cell') {
+        game.resetPlayerCell(id);
       } else {
         const changes = game.removePlayer(id);
         if (!changes) throw new RequestError(404, 'Игрок не найден.');
@@ -246,6 +306,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     if (method === 'POST' && path === '/api/game/actions') {
       const body = await readBody(request);
       if (getSession(request, 'player')?.player_id !== id) throw new RequestError(401, 'Вход требуется.');
+      game.requireRaceAction(id);
+      if (body.type === 'decline-last-turn') {
+        return send(response, 200, { game: game.declineLastTurn(id) });
+      }
       const validId = (value: unknown): value is string =>
         typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value);
       if ((body.type === 'bonus-spin' || body.type === 'bonus-confirm') && validId(body.wheelId)) {
@@ -267,12 +331,17 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       if (body.type === 'place-board-trap' && validId(body.bonusId) &&
         Array.isArray(body.cellKeys) && body.cellKeys.length >= 1 && body.cellKeys.length <= 2 &&
         body.cellKeys.every((key: unknown) => typeof key === 'string' && key.length <= 32) &&
+        (body.boardHeight === undefined || (typeof body.boardHeight === 'number' && Number.isFinite(body.boardHeight))) &&
         (body.theme === undefined || (typeof body.theme === 'string' && body.theme.length <= 500))) {
-        return send(response, 200, { game: game.placeBoardTrap(id, body.bonusId, body.cellKeys, body.theme) });
+        return send(response, 200, { game: game.placeBoardTrap(id, body.bonusId, body.cellKeys, body.theme, body.boardHeight) });
       }
       if (body.type === 'pickpocket' && validId(body.bonusId) &&
         typeof body.targetId === 'number' && Number.isSafeInteger(body.targetId) && body.targetId > 0) {
         return send(response, 200, { game: game.playerTrap(id, body.bonusId, body.targetId) });
+      }
+      if (body.type === 'place-together-trap' && validId(body.bonusId) &&
+        typeof body.targetId === 'number' && Number.isSafeInteger(body.targetId) && body.targetId > 0) {
+        return send(response, 200, { game: game.placeTogetherTrap(id, body.bonusId, body.targetId) });
       }
       if (body.type === 'steal-bonus' && validId(body.bonusId) && validId(body.stolenId) &&
         typeof body.targetId === 'number' && Number.isSafeInteger(body.targetId) && body.targetId > 0) {
@@ -364,6 +433,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     if (method === 'POST' && path === '/api/me/profile') {
       const body = await readBody(request);
       if (getSession(request, 'player')?.player_id !== id) throw new RequestError(401, 'Вход требуется.');
+      if (!game.readProfile(id)) {
+        const { phase } = game.race();
+        if (phase === 'last-turns' || phase === 'finished') throw new RequestError(409, 'Состав участников уже зафиксирован.');
+      }
       const name = typeof body.name === 'string' ? body.name.normalize('NFKC').trim().replace(/ +/g, ' ') : '';
       const color = typeof body.color === 'string' ? body.color.toLowerCase() : '';
       const icon = body.icon;

@@ -3,16 +3,21 @@ import type { DatabaseSync } from 'node:sqlite';
 import { branchToChoose, getBackwardMovement, getBackwardSteps, getForwardMovement, type BoardPosition } from '../src/game/forwardMovement.ts';
 import { usesFinalZoneRules } from '../src/game/filmRoulette.ts';
 import { getGmtPlus5DayKey as gameDay, isBoardTrap } from '../src/game/effectState.ts';
-import { gameBonuses } from '../src/game/bonuses.ts';
+import { finalCellBacktrack, gameBonuses, togetherTrapId } from '../src/game/bonuses.ts';
 import { boardCells, branchConfigs, getRouteCellLabel, penaltyConfigs, type WatchedMovie } from '../src/game/model.ts';
-import type { BonusAction, OnlineGame, OnlinePlayer, RollModifier, ViewingAction } from '../src/game/online.ts';
+import { adminPlayerStages, dailyRollLimitMessage, type AdminPlayerSetup, type BonusAction, type OnlineGame, type OnlinePlayer, type OnlineViewing, type RollModifier, type ViewingAction } from '../src/game/online.ts';
 import { createBonusStore } from './bonuses.ts';
 import { createBoardTrapStore } from './boardTraps.ts';
 import { createViewingStore, GameConflict } from './viewing.ts';
 import { createSharedWatchStore } from './sharedWatch.ts';
+import { createRaceStore } from './race.ts';
+import { createFogStore } from './fog.ts';
+import { boardCellKey, cellsAheadOfLeader } from '../src/game/boardTrapTargets.ts';
+import { fogVisibleCells } from '../src/game/fogGeometry.ts';
+import { withinTogetherRange } from '../src/game/togetherTrap.ts';
 import { createManualMovie } from '../src/game/customWheelMovie.ts';
 import type { LuckWheelEntry } from '../src/game/online.ts';
-import { wheelMovies, wheelSeries, type WheelMovie } from '../src/game/wheelMovies.ts';
+import { getRussianTitle, wheelMovies, wheelSeries, type WheelMovie } from '../src/game/wheelMovies.ts';
 export { GameConflict } from './viewing.ts';
 
 type PlayerRow = Pick<OnlinePlayer, 'id' | 'name' | 'color' | 'icon' | 'position'> & { route_state: string };
@@ -31,7 +36,9 @@ type RollRow = DiceRow & RollModifiers & {
 };
 type HistoryRow = DiceRow & RollModifiers & { name: string; completed_at: string; cell_label: string; steps_moved: number; reverse: number };
 const maxPosition = boardCells.at(-1)!.id;
-const dailyLimit = process.env.KINORACE_ENFORCE_DAILY_LIMIT === '1' ? 2 : null;
+const dailyLimit = 2;
+const togetherNotice = 'Кое-кому ты очень понравился';
+const branchLabels = { long: 'Простой', normal: 'Нормальный', short: 'Сложный' };
 
 function playerFromRow({ route_state, ...row }: PlayerRow): OnlinePlayer {
   const route: Omit<BoardPosition, 'position'> = JSON.parse(route_state);
@@ -57,12 +64,15 @@ function rollModifiers(row: RollModifiers): RollModifier[] {
 }
 
 export function createGameStore(db: DatabaseSync) {
+  const race = createRaceStore(db);
+  const fog = createFogStore(db);
   const bonuses = createBonusStore(db);
   const boardTraps = createBoardTrapStore(db);
   const viewing = createViewingStore(db);
   const shared = createSharedWatchStore(db, viewing);
   const profileQuery = db.prepare('SELECT id, name, color, icon, position, route_state FROM players WHERE id = ? AND name IS NOT NULL');
   const playerQuery = db.prepare('SELECT id, name, color, icon, position, route_state FROM players WHERE name IS NOT NULL ORDER BY id');
+  const togetherQuery = db.prepare('SELECT host_id, host_task_id FROM forced_watches WHERE target_id = ?');
   const pendingQuery = db.prepare(`
     SELECT id, value, second_value, sides, second_sides, reverse, modifier,
       modifier_details, consumed_effects, halted, disorientation_values
@@ -80,8 +90,16 @@ export function createGameStore(db: DatabaseSync) {
     return row && playerFromRow(row);
   }
 
+  function dailyLimitEnabled() {
+    return db.prepare('SELECT daily_limit_enabled FROM game_effect_state WHERE id = 1').get()?.daily_limit_enabled === 1;
+  }
+
+  function setDailyLimit(enabled: boolean) {
+    db.prepare('UPDATE game_effect_state SET daily_limit_enabled = ? WHERE id = 1').run(Number(enabled));
+  }
+
   function movesLeft(id: number, now: Date) {
-    if (dailyLimit === null) return null;
+    if (!dailyLimitEnabled()) return null;
     const row = db.prepare('SELECT COUNT(*) AS used FROM rolls WHERE player_id = ? AND completed_day = ?')
       .get(id, gameDay(now));
     const extra = Number(bonuses.hasDailyCinephile(id, now));
@@ -99,6 +117,12 @@ export function createGameStore(db: DatabaseSync) {
   }
 
   function snapshot(id: number): OnlineGame {
+    const pendingBacktrack = bonuses.pendingAdminBacktrack(id);
+    if (pendingBacktrack) {
+      const current = readProfile(id);
+      if (current && canRunAdminBacktrack(current)) applyBacktrack(current, pendingBacktrack.id);
+    }
+    prepareTogetherNotice(id);
     const players = (playerQuery.all() as PlayerRow[]).map(playerFromRow);
     const player = players.find((item) => item.id === id);
     if (!player) throw new GameConflict('Сначала настрой профиль.');
@@ -126,13 +150,20 @@ export function createGameStore(db: DatabaseSync) {
       }
     }
     history.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    const task = viewing.read(id);
-    const group = shared.groupFor(id);
-    const pending = pendingQuery.get(id) as Omit<RollRow, 'completed_at' | 'kino_vid'> | undefined;
-    const reversePending = Boolean(task?.skipping);
+    const raceState = race.read(now.getTime());
+    const canPlay = raceState.phase === 'running' ||
+      (raceState.phase === 'last-turns' && raceState.remaining.includes(id));
+    const task = canPlay ? viewing.read(id) : null;
+    const group = canPlay ? shared.groupFor(id) : null;
+    const pending = (canPlay ? pendingQuery.get(id) : undefined) as Omit<RollRow, 'completed_at' | 'kino_vid'> | undefined;
+    const reversePending = canPlay && Boolean(task?.skipping || bonuses.activeAward(id, finalCellBacktrack.id));
     const count = reversePending ? 1 : nextDiceCount(player);
-    const notice = bonuses.notice(id);
+    const notice = canPlay ? bonuses.notice(id) : null;
     return {
+      race: raceState,
+      fogPaths: fog.paths(),
+      trapAheadCells: cellsAheadOfLeader(players),
+      togetherTargets: players.filter((target) => canTargetTogether(player, target)).map(({ id: targetId }) => targetId),
       players,
       history,
       boardTraps: boardTraps.list(),
@@ -144,25 +175,25 @@ export function createGameStore(db: DatabaseSync) {
         halted: Boolean(pending.halted),
         disorientationValues: pending.disorientation_values ? JSON.parse(pending.disorientation_values) : undefined,
       } : null,
-      bonusWheel: bonuses.read(player),
-      pendingChallenge: bonuses.pendingChallenge(id),
+      bonusWheel: canPlay ? bonuses.read(player) : null,
+      pendingChallenge: canPlay ? bonuses.pendingChallenge(id) : null,
       effectNotice: notice ? { id: notice.id, title: notice.title, message: notice.message, d8: notice.d8 } : null,
       cinephileActive: bonuses.hasDailyCinephile(id, now),
       holdOnUntil: bonuses.holdOnUntil(id, now),
-      bonusLosses: bonuses.losses(id),
+      bonusLosses: canPlay ? bonuses.losses(id) : [],
       kinoVidX: bonuses.kinoVidValue(),
       nextDiceCount: count,
       nextDiceSides: bonuses.diceSides(player, count, reversePending),
       nextRollEffects: bonuses.rollEffectNames(player, reversePending, sharedBonus(id)),
       reversePending,
-      sharedInvite: notice?.landing ? null : shared.invite(player, task),
+      sharedInvite: !canPlay || notice?.landing ? null : shared.invite(player, task),
       sharedStatus: group && !task ? 'waiting-reviews'
         : group && group.host_id !== id && !group.movie && task?.contentType !== 'youtube' ? 'waiting-title' : null,
       sharedBonus: player.branchKind === 'short' ? 0 : sharedBonus(id),
       canRerollShared: !group || (group.host_id === id && shared.canReroll(group)),
       lastMoveId: lastMoveId(id),
-      branchChoice: task?.skipping || notice?.landing ? null : branchToChoose(player),
-      movesLeft: movesLeft(id, now),
+      branchChoice: !canPlay || reversePending || notice?.landing ? null : branchToChoose(player),
+      movesLeft: raceState.phase === 'last-turns' && canPlay ? 1 : movesLeft(id, now),
       viewing: task?.skipping || notice?.landing ? null : task?.sharedTitle ? { ...task, sectors: undefined } : task,
     };
   }
@@ -179,8 +210,19 @@ export function createGameStore(db: DatabaseSync) {
     }
   }
 
+  function syncRace() {
+    const previousWinner = race.read().winnerId;
+    race.sync();
+    const winner = race.read().winnerId;
+    if (winner !== null && winner !== previousWinner) {
+      shared.leave(winner);
+      viewing.clear(winner);
+    }
+  }
+
   function savePosition(id: number, { position, ...route }: BoardPosition) {
     db.prepare('UPDATE players SET position = ?, route_state = ? WHERE id = ?').run(position, JSON.stringify(route), id);
+    fog.reveal({ position, ...route });
   }
 
   function prepareThemedViewing(player: OnlinePlayer, isArrival = false) {
@@ -224,6 +266,10 @@ export function createGameStore(db: DatabaseSync) {
   }
 
   function finishLanding(player: OnlinePlayer, rollId: string, landing: BoardPosition, excluded: string[], kinoVid: boolean) {
+    if (race.isLastMove(player.id, rollId)) {
+      race.completeLastTurn(player.id);
+      return;
+    }
     const slimeMessage = takeSlime(player, landing);
     const trap = boardTraps.takeTheme(landing);
     if (trap?.theme && trap.content_type) {
@@ -268,6 +314,88 @@ export function createGameStore(db: DatabaseSync) {
     if (bonuses.notice(id)) throw new GameConflict('Сначала закрой окно результата эффекта.');
   }
 
+  function togetherRequest(id: number) {
+    return togetherQuery.get(id) as { host_id: number; host_task_id: string } | undefined;
+  }
+
+  function canHostTogether(id: number) {
+    const task = viewing.read(id);
+    const host = readProfile(id);
+    const group = shared.groupFor(id);
+    return host && branchToChoose(host) === null && task && !task.skipping && !shared.invite(host, task) &&
+      (!group || (group.host_id === id && !group.closed)) &&
+      !db.prepare('SELECT 1 FROM forced_watches WHERE host_id = ?').get(id);
+  }
+
+  function canTargetTogether(host: OnlinePlayer, target: OnlinePlayer) {
+    const state = race.read();
+    if (state.phase !== 'running' && (state.phase !== 'last-turns' ||
+      !state.remaining.includes(host.id) || !state.remaining.includes(target.id))) return false;
+    const hostGroup = shared.groupFor(host.id);
+    return host.id !== target.id && host.position < maxPosition && target.position < maxPosition &&
+      !togetherRequest(target.id) && !togetherRequest(host.id) &&
+      !db.prepare('SELECT 1 FROM forced_watches WHERE host_id = ?').get(target.id) &&
+      (!hostGroup || hostGroup.id !== shared.groupFor(target.id)?.id) &&
+      Boolean(canHostTogether(host.id)) && withinTogetherRange(host, target);
+  }
+
+  function validTogetherHost(request: { host_id: number; host_task_id: string }) {
+    const host = readProfile(request.host_id);
+    const task = viewing.read(request.host_id);
+    const group = shared.groupFor(request.host_id);
+    if (!host || !task || task.id !== request.host_task_id || task.skipping ||
+      (group && (group.host_id !== host.id || group.closed))) return null;
+    return { host, task };
+  }
+
+  function clearTogether(id: number) {
+    db.prepare(`
+      DELETE FROM effect_notices WHERE title = ? AND (
+        player_id = ? OR player_id IN (SELECT target_id FROM forced_watches WHERE host_id = ?)
+      )
+    `).run(togetherNotice, id, id);
+    db.prepare('DELETE FROM forced_watches WHERE host_id = ? OR target_id = ?').run(id, id);
+  }
+
+  function prepareTogetherNotice(id: number) {
+    const request = togetherRequest(id);
+    if (!request) return;
+    const host = validTogetherHost(request);
+    const player = readProfile(id);
+    const state = race.read();
+    if (!host || !player || state.phase === 'finished' || (state.phase === 'last-turns' &&
+      (!state.remaining.includes(id) || !state.remaining.includes(request.host_id)))) {
+      db.prepare('DELETE FROM forced_watches WHERE target_id = ?').run(id);
+      db.prepare('DELETE FROM effect_notices WHERE player_id = ? AND title = ?').run(id, togetherNotice);
+      return;
+    }
+    const task = viewing.read(id);
+    if (task?.watching || task?.skipping || pendingQuery.get(id) || shared.groupFor(id) ||
+      bonuses.notice(id) || bonuses.read(player) || bonuses.activeAward(id, finalCellBacktrack.id)) return;
+    bonuses.saveNotice(id, togetherNotice, `${host.host.name} притягивает тебя к себе для совместного просмотра.`);
+  }
+
+  function completeTogether(id: number) {
+    const request = togetherRequest(id);
+    const destination = request && validTogetherHost(request);
+    const player = readProfile(id);
+    db.prepare('DELETE FROM forced_watches WHERE target_id = ?').run(id);
+    if (!destination || !player) return { game: snapshot(id), steps: [] };
+    const { host, task } = destination;
+    const next: BoardPosition = {
+      position: host.position, routePosition: host.routePosition, branchId: host.branchId, branchKind: host.branchKind,
+      penaltyRouteId: host.penaltyRouteId, completedPenaltyRoutes: player.completedPenaltyRoutes,
+    };
+    const steps = sameCell(player, next) ? [] : [next];
+    savePosition(id, next);
+    fog.revealMovement(player, steps);
+    const revision = randomUUID();
+    db.prepare('UPDATE players SET move_revision = ? WHERE id = ?').run(revision, id);
+    shared.forceJoin(id, host.id, task, revision);
+    bonuses.record(player, `притянут игроком ${host.name} на клетку ${positionLabel(next)} для совместного просмотра.`, new Date().toISOString());
+    return { game: snapshot(id), steps };
+  }
+
   function closeEffectNotice(id: number, noticeId: string) {
     return transaction(() => {
       const notice = bonuses.notice(id);
@@ -275,6 +403,7 @@ export function createGameStore(db: DatabaseSync) {
         throw new GameConflict('Сначала брось D8.');
       }
       bonuses.clearNotice(id, noticeId);
+      if (notice?.id === noticeId && notice.title === togetherNotice) return completeTogether(id);
       if (notice?.id !== noticeId || !notice.landing) return { game: snapshot(id) };
       const player = readProfile(id);
       if (!player) throw new GameConflict('Сначала настрой профиль.');
@@ -293,6 +422,7 @@ export function createGameStore(db: DatabaseSync) {
       const chainedMagnet = repelled && prepareMagnet(player, position, rollId, excluded, kinoVid);
       const landing = chainedMagnet ? position : applyStepwalkers(player, position);
       savePosition(id, landing);
+      fog.revealMovement(player, steps);
       db.prepare('UPDATE rolls SET cell_label = ? WHERE player_id = ? AND id = ?')
         .run(positionLabel(landing), id, rollId);
       if (repelled) bonuses.record(player, `«Отталкиватель» отбросил маркер назад. Остановка: ${positionLabel(position)}.`, new Date().toISOString());
@@ -311,53 +441,59 @@ export function createGameStore(db: DatabaseSync) {
     });
   }
 
+  function prepareRoll(id: number, rollId: string, previousMoveId: string | null, reverse: boolean) {
+    const player = readProfile(id);
+    if (!player) throw new GameConflict('Сначала настрой профиль.');
+    const existing = db.prepare('SELECT id FROM rolls WHERE player_id = ? AND id = ?').get(id, rollId);
+    if (existing || pendingQuery.get(id)) return snapshot(id);
+    if (previousMoveId !== lastMoveId(id)) throw new GameConflict('Ход уже изменился. Поле обновлено.');
+    requireNoticeClosed(id);
+    const task = viewing.read(id);
+    if (bonuses.read(player)) throw new GameConflict('Сначала закончи с колесом приколов.');
+    if (reverse !== Boolean(task?.skipping || bonuses.activeAward(id, finalCellBacktrack.id))) {
+      throw new GameConflict('Доступное действие изменилось. Поле обновлено.');
+    }
+    if (bonuses.holdOnUntil(id, new Date())) {
+      throw new GameConflict('«Тааак, падажжи»: бросить кубики можно после 18:00 GMT+5.');
+    }
+    if (!reverse) {
+      if (bonuses.pendingChallenge(id)) throw new GameConflict('Сначала зафиксируй результат испытания.');
+      if (player.position >= maxPosition) throw new GameConflict('Ты уже на финише.');
+      if (branchToChoose(player) !== null) throw new GameConflict('Сначала выбери маршрут.');
+      if (task) throw new GameConflict('Сначала заверши просмотр.');
+      if (shared.groupFor(id)) throw new GameConflict('Дождись завершения совместного просмотра.');
+      if (race.read().phase !== 'last-turns' && movesLeft(id, new Date()) === 0) {
+        throw new GameConflict(dailyRollLimitMessage);
+      }
+    }
+    const sharedModifier = sharedBonus(id);
+    const consumedEffects = bonuses.rollEffectNames(player, reverse, sharedModifier);
+    const { modifiers, kinoVid } = reverse || player.branchKind === 'short'
+      ? { modifiers: [], kinoVid: false }
+      : bonuses.applyRoll(player, sharedModifier);
+    const modifier = modifiers.reduce((sum, entry) => sum + entry.value, 0);
+    const [first, second] = bonuses.diceSides(player, reverse ? 1 : nextDiceCount(player), reverse, true);
+    const value = randomInt(1, first + 1);
+    const secondValue = second === undefined ? null : randomInt(1, second + 1);
+    const values = secondValue === null ? [value] : [value, secondValue];
+    const disorientation = !reverse && player.branchKind !== 'short' ? bonuses.disorientationValues(id) : undefined;
+    const halted = Boolean(disorientation && bonuses.applyDisorientation(player, values));
+    if (disorientation) consumedEffects.push('Дезориентация');
+    db.prepare(`
+      INSERT INTO rolls (
+        player_id, id, value, reverse, modifier, second_value,
+        modifier_details, sides, second_sides, consumed_effects, kino_vid, halted, disorientation_values
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id, rollId, value, Number(reverse), modifier, secondValue, JSON.stringify(modifiers),
+      first, second ?? null, JSON.stringify(consumedEffects), Number(kinoVid), Number(halted),
+      disorientation ? JSON.stringify(disorientation) : null,
+    );
+    return snapshot(id);
+  }
+
   function roll(id: number, rollId: string, previousMoveId: string | null, reverse = false) {
-    return transaction(() => {
-      const player = readProfile(id);
-      if (!player) throw new GameConflict('Сначала настрой профиль.');
-      const existing = db.prepare('SELECT id FROM rolls WHERE player_id = ? AND id = ?').get(id, rollId);
-      if (existing || pendingQuery.get(id)) return snapshot(id);
-      if (previousMoveId !== lastMoveId(id)) throw new GameConflict('Ход уже изменился. Поле обновлено.');
-      requireNoticeClosed(id);
-      const task = viewing.read(id);
-      if (bonuses.read(player)) throw new GameConflict('Сначала закончи с колесом приколов.');
-      if (reverse !== Boolean(task?.skipping)) throw new GameConflict('Доступное действие изменилось. Поле обновлено.');
-      if (bonuses.holdOnUntil(id, new Date())) {
-        throw new GameConflict('«Тааак, падажжи»: бросить кубики можно после 18:00 GMT+5.');
-      }
-      if (!reverse) {
-        if (bonuses.pendingChallenge(id)) throw new GameConflict('Сначала зафиксируй результат испытания.');
-        if (player.position >= maxPosition) throw new GameConflict('Ты уже на финише.');
-        if (branchToChoose(player) !== null) throw new GameConflict('Сначала выбери маршрут.');
-        if (task) throw new GameConflict('Сначала заверши просмотр.');
-        if (shared.groupFor(id)) throw new GameConflict('Дождись завершения совместного просмотра.');
-        if (movesLeft(id, new Date()) === 0) throw new GameConflict('Дневные броски закончились.');
-      }
-      const sharedModifier = sharedBonus(id);
-      const consumedEffects = bonuses.rollEffectNames(player, reverse, sharedModifier);
-      const { modifiers, kinoVid } = reverse || player.branchKind === 'short'
-        ? { modifiers: [], kinoVid: false }
-        : bonuses.applyRoll(player, sharedModifier);
-      const modifier = modifiers.reduce((sum, entry) => sum + entry.value, 0);
-      const [first, second] = bonuses.diceSides(player, reverse ? 1 : nextDiceCount(player), reverse, true);
-      const value = randomInt(1, first + 1);
-      const secondValue = second === undefined ? null : randomInt(1, second + 1);
-      const values = secondValue === null ? [value] : [value, secondValue];
-      const disorientation = !reverse && player.branchKind !== 'short' ? bonuses.disorientationValues(id) : undefined;
-      const halted = Boolean(disorientation && bonuses.applyDisorientation(player, values));
-      if (disorientation) consumedEffects.push('Дезориентация');
-      db.prepare(`
-        INSERT INTO rolls (
-          player_id, id, value, reverse, modifier, second_value,
-          modifier_details, sides, second_sides, consumed_effects, kino_vid, halted, disorientation_values
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        id, rollId, value, Number(reverse), modifier, secondValue, JSON.stringify(modifiers),
-        first, second ?? null, JSON.stringify(consumedEffects), Number(kinoVid), Number(halted),
-        disorientation ? JSON.stringify(disorientation) : null,
-      );
-      return snapshot(id);
-    });
+    return transaction(() => prepareRoll(id, rollId, previousMoveId, reverse));
   }
 
   function applyStepwalkers(player: OnlinePlayer, position: BoardPosition): BoardPosition {
@@ -398,18 +534,38 @@ export function createGameStore(db: DatabaseSync) {
       if (!roll) throw new GameConflict('Бросок не найден. Поле обновлено.');
       if (roll.completed_at) return { game: snapshot(id), steps: [] };
       const now = new Date();
-      if (!roll.reverse && movesLeft(id, now) === 0) throw new GameConflict('Дневные броски закончились.');
+      const lastTurn = !roll.reverse && race.read().phase === 'last-turns';
+      if (!lastTurn && !roll.reverse && movesLeft(id, now) === 0) throw new GameConflict(dailyRollLimitMessage);
       const { id: _id, name: _name, color: _color, icon: _icon, ...start } = player;
       const total = roll.halted ? 0 : roll.value + (roll.second_value ?? 0) + roll.modifier;
       const result = total === 0 ? { position: start, steps: [], countedSteps: 0 }
         : roll.reverse || total < 0 ? getBackwardMovement(start, Math.abs(total))
           : getForwardMovement(applyStepwalkers(player, start), total);
-      const repelled = result.steps.length ? repelFromLanding(player, result.position) : undefined;
-      const excluded = roll.reverse ? viewing.completeSkip(player, now) : [];
-      const magnet = !repelled && prepareMagnet(player, result.position, rollId, excluded, Boolean(roll.kino_vid));
+      if (result.steps.length) {
+        const from = result.steps.at(-2) ?? start;
+        const arrow = !from.routePosition && boardCells.find(({ id, transition }) => id === from.position && transition === result.position.position);
+        if (arrow) {
+          for (const trap of boardTraps.takeAll(from)) {
+            const title = gameBonuses.find(({ id: effectId }) => effectId === trap.effect_id)!.title;
+            const ownerName = readProfile(trap.owner_id)?.name ?? 'неизвестного игрока';
+            const message = trap.effect_id === 'sticky-slime'
+              ? `наступил на липкую жижу игрока ${ownerName} на клетке ${from.position} перед переходом. К следующему броску: −1.`
+              : `активировал ловушку «${title}» игрока ${ownerName} на клетке ${from.position} перед переходом.`;
+            if (trap.effect_id === 'sticky-slime') bonuses.addSlimeHit(player, trap, ownerName);
+            bonuses.record(player, message, now.toISOString());
+          }
+        }
+      }
+      const backtrack = roll.reverse ? bonuses.activeAward(id, finalCellBacktrack.id) : undefined;
+      const won = !roll.reverse && result.position.position === maxPosition && race.read().phase === 'running';
+      const regularLanding = !backtrack && !won;
+      const repelled = regularLanding && result.steps.length ? repelFromLanding(player, result.position) : undefined;
+      const excluded = roll.reverse && !backtrack ? viewing.completeSkip(player, now) : [];
+      const magnet = regularLanding && !repelled && prepareMagnet(player, result.position, rollId, excluded, Boolean(roll.kino_vid));
       const landing = repelled || magnet ? result.position : applyStepwalkers(player, result.position);
       const label = positionLabel(landing);
       savePosition(id, landing);
+      fog.revealMovement(start, result.steps);
       if (!roll.reverse) {
         db.prepare('UPDATE players SET shared_roll_bonus = 0, next_dice_count = 1, next_roll_dice_effect = NULL WHERE id = ?').run(id);
       }
@@ -418,7 +574,13 @@ export function createGameStore(db: DatabaseSync) {
         UPDATE rolls SET completed_at = ?, completed_day = ?, cell_label = ?, steps_moved = ?
         WHERE player_id = ? AND id = ?
       `).run(now.toISOString(), roll.reverse ? null : gameDay(now), label, result.countedSteps, id, rollId);
-      if (repelled) {
+      if (lastTurn) race.recordLastMove(id, rollId);
+      if (won) {
+        race.reachedFinish(id);
+        shared.leave(id);
+      } else if (backtrack) {
+        bonuses.consume(player, backtrack.id, `«${finalCellBacktrack.title}». Остановка: ${label}. Просмотр не назначен.`);
+      } else if (repelled) {
         const distance = repelled.countedSteps;
         const message = `Сработал «Отталкиватель» игрока ${repelled.owner}. Назад на ${distance} ${distance === 1 ? 'клетку' : 'клетки'}.`;
         bonuses.prepareLandingNotice(id, 'Вас оттолкнули', message, {
@@ -441,6 +603,7 @@ export function createGameStore(db: DatabaseSync) {
       const { position, completedPenaltyRoutes } = player;
       const next = { position, completedPenaltyRoutes, branchId: entry, branchKind: kind };
       savePosition(id, next);
+      bonuses.record(player, `выбрал путь на развилке ${entry}: «${branchLabels[kind]}».`, new Date().toISOString());
       prepareThemedViewing({ ...player, ...next }, true);
       return snapshot(id);
     });
@@ -457,6 +620,11 @@ export function createGameStore(db: DatabaseSync) {
         return snapshot(id);
       }
       const before = viewing.read(id);
+      if (before?.id === action.taskId && (action.type === 'view-review' || action.type === 'view-skip') &&
+        db.prepare('SELECT 1 FROM forced_watches WHERE host_id = ? AND host_task_id = ?').get(id, action.taskId)) {
+        if (shared.groupFor(id)?.closed) clearTogether(id);
+        else throw new GameConflict('Дождись игрока, которого ты притянул для совместного просмотра.');
+      }
       if (shared.invite(player, before)) throw new GameConflict('Сначала ответь на приглашение.');
       const group = shared.groupFor(id);
       if (group && group.host_id !== id && ((!group.movie && before?.contentType !== 'youtube') ||
@@ -466,7 +634,7 @@ export function createGameStore(db: DatabaseSync) {
       if (group && action.type === 'view-reroll' && !shared.canReroll(group)) {
         throw new GameConflict('Совместный просмотр уже начался. Рерол недоступен.');
       }
-      if (action.type === 'view-skip' && before?.id === action.taskId && before.movie && bonuses.cantRefuseAward(id)) {
+      if (action.type === 'view-skip' && before?.id === action.taskId && !before.forcedShared && before.movie && bonuses.cantRefuseAward(id)) {
         throw new GameConflict('«Безотказный тип»: этот тайтл нельзя пропустить.');
       }
       const reviewed = viewing.apply(player, action, bonuses.hasSerialManiac(id));
@@ -499,6 +667,42 @@ export function createGameStore(db: DatabaseSync) {
     });
   }
 
+  function canRunAdminBacktrack(player: OnlinePlayer) {
+    return race.read().phase === 'running' && !pendingQuery.get(player.id) &&
+      !viewing.read(player.id) && !shared.groupFor(player.id) && !bonuses.notice(player.id) &&
+      !bonuses.read(player) && !bonuses.activeAward(player.id, finalCellBacktrack.id);
+  }
+
+  function applyBacktrack(player: OnlinePlayer, awardId: string, fromAdmin = true) {
+    const { id, position, routePosition, branchKind, branchId, penaltyRouteId, completedPenaltyRoutes } = player;
+    const start = { position, routePosition, branchKind, branchId, penaltyRouteId, completedPenaltyRoutes };
+    const steps = getBackwardSteps(start, 3, false);
+    const landing = steps.at(-1);
+    if (landing) {
+      savePosition(id, landing);
+      fog.revealMovement(start, steps);
+      db.prepare('UPDATE players SET move_revision = ? WHERE id = ?').run(randomUUID(), id);
+    }
+    bonuses.consume(player, awardId,
+      `«Кое-что забыл» сработал ${fromAdmin ? 'после выдачи администратором' : 'после колеса приколов'}. Шагов назад: ${steps.length}. Остановка: ${positionLabel(landing ?? player)}. Просмотр не назначен.`);
+    return steps;
+  }
+
+  function applyAward(player: OnlinePlayer, awarded: { id: string; effectId: string }, fromAdmin = false) {
+    const announce = !bonuses.notice(player.id);
+    if (bonuses.cancelNegativeAward(player, awarded, announce)) return;
+    switch (awarded.effectId) {
+      case 'leaky-pocket': bonuses.applyLeakyPocket(player, awarded.id, announce); break;
+      case 'sputnik-vv': bonuses.applySputnik(player, awarded.id, announce); break;
+      case 'cinephile': bonuses.applyCinephile(player, awarded.id, announce); break;
+      case 'fast-pass': bonuses.applyFastPass(player, awarded.id, announce); break;
+      case 'hold-on': bonuses.announceHoldOn(player.id, announce); break;
+      case 'forgot-something':
+        if (!fromAdmin || canRunAdminBacktrack(player)) return applyBacktrack(player, awarded.id, fromAdmin);
+        break;
+    }
+  }
+
   function bonus(id: number, action: BonusAction) {
     return transaction(() => {
       const player = readProfile(id);
@@ -506,29 +710,17 @@ export function createGameStore(db: DatabaseSync) {
       if (shared.groupFor(id)) throw new GameConflict('Дождись завершения совместного просмотра.');
       requireNoticeClosed(id);
       const awarded = bonuses.act(player, action);
-      if (awarded && bonuses.cancelNegativeAward(player, awarded)) return { game: snapshot(id) };
-      if (awarded?.effectId === 'leaky-pocket') bonuses.applyLeakyPocket(player, awarded.id);
-      if (awarded?.effectId === 'sputnik-vv') bonuses.applySputnik(player, awarded.id);
-      if (awarded?.effectId === 'cinephile') bonuses.applyCinephile(player, awarded.id);
-      if (awarded?.effectId === 'fast-pass') bonuses.applyFastPass(player, awarded.id);
-      if (awarded?.effectId === 'hold-on') bonuses.announceHoldOn(id);
-      if (awarded?.effectId !== 'forgot-something') return { game: snapshot(id) };
-      const steps = getBackwardSteps({
-        position: player.position,
-        routePosition: player.routePosition,
-        branchKind: player.branchKind,
-        branchId: player.branchId,
-        penaltyRouteId: player.penaltyRouteId,
-        completedPenaltyRoutes: player.completedPenaltyRoutes,
-      }, 3, false);
-      const landing = steps.at(-1);
-      if (landing) {
-        savePosition(id, landing);
-        db.prepare('UPDATE players SET move_revision = ? WHERE id = ?').run(randomUUID(), id);
-      }
-      bonuses.consume(player, awarded.id,
-        `«Кое-что забыл» сработал после колеса приколов. Шагов назад: ${steps.length}. Остановка: ${positionLabel(landing ?? player)}. Просмотр не назначен.`);
+      const steps = awarded && applyAward(player, awarded);
       return { game: snapshot(id), steps };
+    });
+  }
+
+  function manageAdminBonus(id: number, action: 'grant' | 'remove', bonusId: string) {
+    return transaction(() => {
+      const player = readProfile(id);
+      if (!player) throw new GameConflict('Сначала игрок должен настроить профиль.');
+      if (action === 'grant') applyAward(player, bonuses.grantFromAdmin(player, bonusId), true);
+      else bonuses.removeFromAdmin(player, bonusId);
     });
   }
 
@@ -544,6 +736,29 @@ export function createGameStore(db: DatabaseSync) {
     });
   }
 
+  function placeTogetherTrap(id: number, bonusId: string, targetId: number) {
+    return transaction(() => {
+      requireNoticeClosed(id);
+      const owner = readProfile(id);
+      const target = readProfile(targetId);
+      const task = viewing.read(id);
+      if (!owner || !target || !task || !bonuses.activeAward(id, togetherTrapId, bonusId)) {
+        throw new GameConflict('Ловушка или просмотр больше недоступны.');
+      }
+      if (!canTargetTogether(owner, target)) {
+        throw new GameConflict('Выбери игрока в пределах трёх шагов по общему маршруту во время своего просмотра.');
+      }
+      const title = gameBonuses.find(({ id: effectId }) => effectId === togetherTrapId)!.title;
+      const source = `«${title}» от игрока ${owner.name}`;
+      const blocked = bonuses.blockPersonalTrap(target, source);
+      bonuses.consume(owner, bonusId, `установил ловушку «${title}» на ${target.name}${blocked ? `: ${blocked}` : ''}`);
+      if (!blocked) {
+        db.prepare('INSERT INTO forced_watches (target_id, host_id, host_task_id) VALUES (?, ?, ?)').run(targetId, id, task.id);
+        prepareTogetherNotice(targetId);
+      }
+      return snapshot(id);
+    });
+  }
   function placePersonalTrap(id: number, bonusId: string, targetId: number, entry?: LuckWheelEntry) {
     return transaction(() => {
       requireNoticeClosed(id);
@@ -566,7 +781,7 @@ export function createGameStore(db: DatabaseSync) {
     });
   }
 
-  function placeBoardTrap(id: number, bonusId: string, cellKeys: string[], selectedTheme?: string) {
+  function placeBoardTrap(id: number, bonusId: string, cellKeys: string[], selectedTheme?: string, boardHeight = 900) {
     return transaction(() => {
       requireNoticeClosed(id);
       const player = readProfile(id);
@@ -574,8 +789,15 @@ export function createGameStore(db: DatabaseSync) {
       const trap = gameBonuses.find((effect) => isBoardTrap(effect.id) &&
         bonuses.activeAward(id, effect.id, bonusId));
       if (!trap || !isBoardTrap(trap.id)) throw new GameConflict('Эта ловушка недоступна.');
+      const players = (playerQuery.all() as PlayerRow[]).map(playerFromRow);
+      const visible = fogVisibleCells(fog.paths(), players.map(boardCellKey), boardHeight);
+      const ahead = cellsAheadOfLeader(players);
+      if (cellKeys.some((key) => !visible.has(key) && !ahead.includes(key))) {
+        throw new GameConflict('Эта клетка скрыта туманом и находится за пределами зоны установки.');
+      }
       const theme = boardTraps.place(id, trap.id, cellKeys, selectedTheme);
-      const labels = cellKeys.map((key) => key.startsWith('board:') ? key.slice(6) : getRouteCellLabel(key.slice(6)));
+      const labels = cellKeys.map((key) => !visible.has(key) ? 'под туманом'
+        : key.startsWith('board:') ? key.slice(6) : getRouteCellLabel(key.slice(6)));
       bonuses.consume(player, bonusId, `установил «${trap.title}» на ${labels.length === 1 ? 'клетку' : 'клетки'} ${labels.join(', ')}.${theme ? ` Тема: «${theme}».` : ''}`);
       return snapshot(id);
     });
@@ -608,10 +830,82 @@ export function createGameStore(db: DatabaseSync) {
     });
   }
 
-  function moveFromAdmin(id: number, destination: string) {
+  function adminPlayerState(id: number) {
+    const player = readProfile(id);
+    if (!player) return { stage: null, title: null };
+    const task = viewing.read(id);
+    const notice = bonuses.notice(id);
+    const sharedGroup = shared.groupFor(id);
+    const title = task?.movie ? getRussianTitle(task.movie.title, task.movie.originalTitle)
+      : task?.contentType === 'youtube' ? task.theme : null;
+    const stage = notice ? notice.title
+      : pendingQuery.get(id) ? adminPlayerStages.rolled
+      : task?.skipping || bonuses.activeAward(id, finalCellBacktrack.id) ? adminPlayerStages.reverse
+      : branchToChoose(player) !== null ? adminPlayerStages.branch
+      : sharedGroup && !task ? 'Ожидание отзывов участников'
+      : sharedGroup && sharedGroup.host_id !== id && !sharedGroup.movie && task?.contentType !== 'youtube' ? 'Ожидание общего тайтла'
+      : bonuses.read(player) ? adminPlayerStages.bonus
+      : task?.openReview ? adminPlayerStages.review
+      : task?.watching ? adminPlayerStages.watching
+      : task?.movie ? adminPlayerStages.assigned
+      : task ? adminPlayerStages.selection
+      : bonuses.pendingChallenge(id)?.bonus.title ?? adminPlayerStages.roll;
+    return { stage, title };
+  }
+
+  function resetProgress() {
+    return transaction(() => {
+      db.exec(`
+        DELETE FROM race_last_turns;
+        DELETE FROM forced_watches;
+        DELETE FROM fog_paths;
+        DELETE FROM shared_watches;
+        DELETE FROM viewing_tasks;
+        DELETE FROM rolls;
+        DELETE FROM player_events;
+        DELETE FROM bonus_wheels;
+        DELETE FROM bonus_losses;
+        DELETE FROM effect_notices;
+        DELETE FROM board_traps;
+        DELETE FROM disorientation_traps;
+        DELETE FROM personal_traps;
+        DELETE FROM slime_hits;
+        UPDATE players SET position = 0, route_state = '{}', shared_roll_bonus = 0,
+          next_dice_count = 1, next_roll_dice_effect = NULL;
+        UPDATE game_effect_state SET kino_vid_x = 2 WHERE id = 1;
+        UPDATE race SET duration_seconds = 2678400, deadline = NULL, ended_at = NULL,
+          winner_id = NULL, reason = NULL, results = NULL WHERE id = 1;
+      `);
+      db.prepare('UPDATE players SET move_revision = ?').run(randomUUID());
+      return race.read();
+    });
+  }
+
+  function clearPlayerStage(player: OnlinePlayer) {
+    const id = player.id;
+    clearTogether(id);
+    db.prepare('DELETE FROM rolls WHERE player_id = ? AND completed_at IS NULL').run(id);
+    shared.leave(id);
+    viewing.clear(id);
+    bonuses.clear(id);
+    const notice = bonuses.notice(id);
+    if (notice) bonuses.clearNotice(id, notice.id);
+    const backtrack = bonuses.activeAward(id, finalCellBacktrack.id);
+    if (backtrack) bonuses.consume(player, backtrack.id, 'Администратор отменил ожидающий бросок назад.');
+  }
+
+  function moveFromAdmin(id: number, setup: AdminPlayerSetup) {
     return transaction(() => {
       const player = readProfile(id);
       if (!player) throw new GameConflict('Игрок ещё не настроил профиль или был удалён.');
+      const { destination, stage } = setup;
+      const previous = viewing.read(id);
+      const sameDestination = destination === (player.routePosition ? `route:${player.routePosition}` : `main:${player.position}`);
+      const { phase } = race.read();
+      if (phase === 'finished' || (phase === 'last-turns' && (!sameDestination || !race.canRecoverLastTurn(id)))) {
+        throw new GameConflict('На этапе последних ходов можно восстановить только текущую клетку игрока, который ещё не сделал ход.');
+      }
+      const { id: _id, name: _name, color: _color, icon: _icon, ...current } = player;
       let next: BoardPosition;
       let label: string;
       const completedPenaltyRoutes = player.completedPenaltyRoutes;
@@ -635,29 +929,125 @@ export function createGameStore(db: DatabaseSync) {
         };
         label = getRouteCellLabel(route);
       }
-      db.prepare('DELETE FROM rolls WHERE player_id = ? AND completed_at IS NULL').run(id);
-      shared.leave(id);
-      viewing.clear(id);
-      bonuses.clear(id);
-      const notice = bonuses.notice(id);
-      if (notice) bonuses.clearNotice(id, notice.id);
-      db.prepare('UPDATE players SET next_roll_dice_effect = NULL WHERE id = ?').run(id);
+      if (sameDestination) next = current;
+      if ((stage === 'arrival' || stage === 'branch') && !next.routePosition &&
+        branchConfigs.some(({ entry }) => entry === next.position)) {
+        next = { position: next.position, completedPenaltyRoutes };
+      }
+      if (stage === 'branch' && branchToChoose(next) === null) {
+        throw new GameConflict('Выбери клетку входа в развилку.');
+      }
+      if (!['arrival', 'branch', 'roll'].includes(stage) &&
+        (branchToChoose(next) !== null || next.position === maxPosition)) {
+        throw new GameConflict('Для этого этапа выбери клетку после развилки или перед финишем.');
+      }
+
+      clearPlayerStage(player);
+      db.prepare('UPDATE players SET next_dice_count = 1, next_roll_dice_effect = NULL WHERE id = ?').run(id);
       savePosition(id, next);
-      db.prepare('UPDATE players SET move_revision = ? WHERE id = ?').run(randomUUID(), id);
+      const revision = randomUUID();
+      db.prepare('UPDATE players SET move_revision = ? WHERE id = ?').run(revision, id);
+      const moved = { id, name: player.name, color: player.color, icon: player.icon, ...next };
+      if (stage === 'arrival' || stage === 'branch' || stage === 'selection') {
+        if (sameDestination && previous?.cellTrapTitle) {
+          viewing.assign(id, revision, next, [], {
+            theme: previous.theme, contentType: previous.contentType, trapTitle: previous.cellTrapTitle,
+          });
+          prepareThemedViewing(moved, true);
+        } else {
+          finishLanding(moved, revision, next, [], false);
+        }
+        if (stage === 'selection' && !viewing.read(id)) throw new GameConflict('На этой клетке нет темы для просмотра.');
+      } else if (stage === 'bonus') {
+        bonuses.schedule(moved, sameDestination && previous?.rewatch === true);
+      } else if (stage === 'roll' || stage === 'rolled') {
+        for (let challenge = bonuses.pendingChallenge(id); challenge; challenge = bonuses.pendingChallenge(id)) {
+          bonuses.consume(player, challenge.awardId, `Администратор закрыл испытание «${challenge.bonus.title}».`);
+        }
+        if (stage === 'rolled') prepareRoll(id, randomUUID(), revision, false);
+      } else {
+        viewing.assign(id, revision, next);
+        const theme = viewing.read(id);
+        const existing = sameDestination ? previous?.movie : undefined;
+        const title = setup.title?.trim();
+        const youtube = (theme?.contentType === 'youtube' || (sameDestination && previous?.contentType === 'youtube'))
+          && stage !== 'reverse';
+        const type = setup.contentType ?? existing?.contentType ?? (theme?.contentType === 'series' ? 'series' : 'movie');
+        const catalog = type === 'series' ? wheelSeries : wheelMovies;
+        const known = title && catalog.find((item) => [item.title, item.originalTitle]
+          .some((name) => name.toLocaleLowerCase() === title.toLocaleLowerCase()));
+        const movie = youtube ? undefined : title ? known || createManualMovie(title, type, '')
+          : existing ? { ...existing, contentType: type } : undefined;
+        if (!youtube && !movie) throw new GameConflict('Укажи название тайтла для этого этапа.');
+        const finalZone = usesFinalZoneRules(next);
+        const task: OnlineViewing = {
+          id: revision,
+          theme: youtube ? title || theme?.theme || previous?.theme || 'Видео' : theme?.theme || 'Назначено администратором',
+          cellLabel: positionLabel(next),
+          contentType: youtube ? 'youtube' : movie?.contentType ?? type,
+          movie,
+          sectors: movie && stage === 'assigned' ? [movie] : undefined,
+          isPenalty: Boolean(next.penaltyRouteId),
+          isFinalZone: finalZone,
+          duration: movie?.contentType === 'series'
+            ? (finalZone || bonuses.hasSerialManiac(id) ? 240 : setup.duration ?? (sameDestination ? previous?.duration : undefined) ?? 120)
+            : undefined,
+          watching: stage === 'watching' || stage === 'review',
+          openReview: stage === 'review',
+          adminAssigned: true,
+          skipping: stage === 'reverse',
+          sharedDeclined: true,
+        };
+        viewing.save(id, task);
+      }
       db.prepare('INSERT INTO player_events (player_id, message, created_at) VALUES (?, ?, ?)')
-        .run(id, `${player.name} перемещён администратором · ${label}`, new Date().toISOString());
+        .run(id, `${player.name}: администратор задал этап «${adminPlayerStages[stage]}» · ${label}.`, new Date().toISOString());
     });
+  }
+
+  function resetPlayerCell(id: number) {
+    const player = readProfile(id);
+    if (!player) throw new GameConflict('Игрок ещё не настроил профиль или был удалён.');
+    const destination = player.routePosition ? `route:${player.routePosition}` : `main:${player.position}`;
+    moveFromAdmin(id, { destination, stage: 'arrival' });
   }
 
   function removePlayer(id: number) {
     return transaction(() => {
+      clearTogether(id);
       shared.leave(id);
       return db.prepare('DELETE FROM players WHERE id = ?').run(id).changes;
     });
   }
 
+  function declineLastTurn(id: number) {
+    return transaction(() => {
+      if (race.read().phase !== 'last-turns' || !race.read().remaining.includes(id)) {
+        throw new GameConflict('Последний ход сейчас недоступен.');
+      }
+      if (bonuses.notice(id)?.landing) throw new GameConflict('Сначала заверши уже начатое движение.');
+      shared.leave(id);
+      viewing.clear(id);
+      race.completeLastTurn(id);
+      return snapshot(id);
+    });
+  }
+
   return {
-    readProfile, snapshot: (id: number) => transaction(() => snapshot(id)), roll, move, chooseBranch, view, bonus, closeEffectNotice,
-    rollEffectNotice, playerTrap, placePersonalTrap, placeBoardTrap, acknowledgeBonusLosses, completeChallenge, armTwoForOne, moveFromAdmin, removePlayer,
+    dailyLimitEnabled, setDailyLimit, placeTogetherTrap,
+    race: () => transaction(() => { syncRace(); return race.read(); }),
+    manageRace: (action: Parameters<typeof race.manage>[0], duration?: number) => {
+      transaction(syncRace);
+      return transaction(() => race.manage(action, duration));
+    },
+    requireRaceAction: (id: number) => {
+      transaction(syncRace);
+      race.requireAction(id);
+    },
+    declineLastTurn,
+    readProfile, snapshot: (id: number) => transaction(() => { syncRace(); return snapshot(id); }), roll, move, chooseBranch, view, bonus, closeEffectNotice,
+    rollEffectNotice, playerTrap, placePersonalTrap, placeBoardTrap, acknowledgeBonusLosses, completeChallenge, armTwoForOne,
+    moveFromAdmin, resetPlayerCell, resetProgress, adminPlayerState, removePlayer,
+    adminBonuses: bonuses.adminList, manageAdminBonus,
   };
 }

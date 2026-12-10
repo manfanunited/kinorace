@@ -1,3 +1,4 @@
+import { wheelLabelStyle } from '../game/wheelLabels';
 import {
   useEffect,
   useRef,
@@ -372,9 +373,7 @@ export function FilmRoulette({
               <span
                 key={`${getWheelMovieId(movie)}-${index}`}
                 className="film-wheel__label"
-                style={{
-                  transform: `rotate(${sectorCenter}deg) translateY(calc(var(--wheel-size) * -0.34)) rotate(90deg)`,
-                }}
+                style={wheelLabelStyle(sectorCenter, (movie.wheelWeight ?? 1) * anglePerWeight)}
                 title={`${movie.title}${movie.year ? ` (${movie.year})` : ''}`}
               >
                 <span className="film-wheel__label-text">{movie.wheelWeight && movie.wheelWeight > 1 ? `×${movie.wheelWeight} · ${movie.title}` : movie.title}</span>

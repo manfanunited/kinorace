@@ -24,7 +24,7 @@ type Props = {
 export function OnlineViewingModal({ task, player, busy, allowReroll, error, close, act }: Props) {
   const taskId = task.id;
   const cantRefuse = player.activeBonuses?.some(({ effectId }) => effectId === 'cant-refuse');
-  const allowSkip = !task.isPenalty && !cantRefuse;
+  const allowSkip = Boolean(task.forcedShared) || (!task.isPenalty && !cantRefuse);
   const type = task.movie?.contentType ?? (task.contentType === 'series' ? 'series' : 'movie');
   const effects = task.movie ? viewingEffectTitles(type, player.activeBonuses) : [];
   const selectionEffects = [
@@ -89,6 +89,7 @@ export function OnlineViewingModal({ task, player, busy, allowReroll, error, clo
         busy={busy}
         actionError={error}
         onClose={close}
+        onSkip={task.forcedShared ? () => void act({ type: 'view-skip', taskId, movieId: '' }) : undefined}
         onSubmit={(links, rating, review) => void act({ type: 'view-review', taskId, rating, review, links })}
       />
     );
@@ -102,7 +103,7 @@ export function OnlineViewingModal({ task, player, busy, allowReroll, error, clo
         key={JSON.stringify(task.excludedMovieIds || [])}
         request={{ ...task, player, sectors: wheelSectors, selectedMovie: task.movie }}
         allowSkip={allowSkip}
-        allowReroll={!task.sharedTitle && !task.lowestRated && !task.forcedTitle && allowReroll}
+        allowReroll={!task.sharedTitle && !task.lowestRated && !task.forcedTitle && !task.adminAssigned && allowReroll}
         seriesMinutes={seriesMinutes}
         sharedSeries={task.sharedTitle && !serialManiac}
         viewingEffects={selectionEffects}

@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 type Props = {
   bonus: PlayerBonus;
   selectedCells: string[];
+  hiddenCells?: string[];
   requiredCells: number;
   error: string;
   busy?: boolean;
@@ -26,6 +27,7 @@ const targetTrapTypes: Record<string, BoardTrapKind> = {
 export function TrapPlacementPanel({
   bonus,
   selectedCells,
+  hiddenCells = [],
   requiredCells,
   error,
   busy,
@@ -48,7 +50,8 @@ export function TrapPlacementPanel({
       )}
       <p>Ловушку можно установить в любой момент. Она находится в профиле, во вкладке «Действующие эффекты».</p>
       <p>Выбрано: {selectedCells.length
-        ? selectedCells.map((cell) => cell.startsWith('board:') ? cell.slice(6) : getRouteCellLabel(cell.slice(6))).join(', ')
+        ? selectedCells.map((cell) => hiddenCells.includes(cell) ? 'клетка под туманом'
+          : cell.startsWith('board:') ? cell.slice(6) : getRouteCellLabel(cell.slice(6))).join(', ')
         : '—'} ({selectedCells.length} / {requiredCells})</p>
       {isManipulator && selectedCells.length > 0 && <label>
         Тема клетки

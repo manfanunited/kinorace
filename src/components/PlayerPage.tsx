@@ -23,6 +23,7 @@ const sourceLabels = {
   wheel: 'Из колеса',
   player: 'От другого игрока',
   'cell-trap': 'С клетки-ловушки',
+  admin: 'От администратора',
 };
 
 const categoryLabels = {

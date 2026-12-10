@@ -39,7 +39,7 @@ import { SharedWatchInviteModal } from './components/SharedWatchInviteModal';
 import type { FilmRouletteRequest } from './game/filmRoulette';
 import { usesFinalZoneRules } from './game/filmRoulette';
 import { fetchWheelMovieMeta, formatMovieDuration, getRussianTitle, wheelMovies, wheelSeries, type WheelMovie } from './game/wheelMovies';
-import { canStealBonus, gameBonuses, getTriggeredDisorientation, type BonusRouletteRequest, type GameBonus } from './game/bonuses';
+import { canStealBonus, gameBonuses, getTriggeredDisorientation, togetherTrapId, type BonusRouletteRequest, type GameBonus } from './game/bonuses';
 import { EffectResultModal } from './components/EffectResultModal';
 import { BonusChallengeModal } from './components/BonusChallengeModal';
 import { BonusTargetModal } from './components/BonusTargetModal';
@@ -719,7 +719,7 @@ export default function App() {
     );
     const negativeOnly = !repeatSeries && Boolean(player?.activeBonuses?.some((bonus) => bonus.effectId === 'negativist'));
     const sectors = gameBonuses.filter((bonus) =>
-      !(player && usesFinalZoneRules(player) && ['quick-step', 'sprint'].includes(bonus.id)) &&
+      bonus.id !== togetherTrapId && !(player && usesFinalZoneRules(player) && ['quick-step', 'sprint'].includes(bonus.id)) &&
       !(bonus.id === 'cinephile' && alreadyReceivedCinephile) &&
       (!(repeatSeries || negativeOnly) || bonus.category === 'negative'),
     );

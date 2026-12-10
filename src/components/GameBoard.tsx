@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
 import {
   boardCells,
@@ -10,7 +10,11 @@ import {
   type RouteCell,
 } from '../game/model';
 import { boardThemeOptions, cellRules, type CellContentType } from '../game/cellRules';
-import type { BoardTrap } from '../game/effectState';
+import type { BoardTrap, BoardTrapKind } from '../game/effectState';
+import type { FogPath } from '../game/online';
+import { BoardFog, isFogClear } from './BoardFog';
+import { fogCells, fogVisibleCells } from '../game/fogGeometry';
+import { isAvailableTrapCell } from '../game/boardTrapTargets';
 import { gameBonuses } from '../game/bonuses';
 import { isLuckWheelCell } from '../game/filmRoulette';
 import { getSpecialThemeFlow } from '../game/specialThemes';
@@ -38,8 +42,12 @@ export type BoardTooltip = {
 
 type GameBoardProps = {
   players: Player[];
+  fogPaths?: readonly FogPath[];
+  fogFinished?: boolean;
+  fogTrapAheadCells?: readonly string[];
   boardTraps: BoardTrap[];
   trapPlacementActive: boolean;
+  placementTrap?: BoardTrapKind;
   selectedTrapCells: string[];
   active: number;
   isMoving: boolean;
@@ -49,7 +57,7 @@ type GameBoardProps = {
   slideProgress: number;
   isDragging: boolean;
   onPlayerSelect: (player: Player) => void;
-  onTrapCellSelect: (cellKey: string) => void;
+  onTrapCellSelect: (cellKey: string, hidden?: boolean, boardHeight?: number) => void;
   onMouseDown: (event: MouseEvent<HTMLDivElement>) => void;
   onMouseMove: (event: MouseEvent<HTMLDivElement>) => void;
   onMouseUp: () => void;
@@ -59,8 +67,12 @@ const themeTypes = boardThemeOptions();
 
 export function GameBoard({
   players,
+  fogPaths,
+  fogFinished = false,
+  fogTrapAheadCells,
   boardTraps,
   trapPlacementActive,
+  placementTrap,
   selectedTrapCells,
   active,
   isMoving,
@@ -78,9 +90,38 @@ export function GameBoard({
   const [hoverTooltip, setHoverTooltip] = useState<BoardTooltip | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<HTMLElement>(null);
+  const fogCanvasRef = useRef<HTMLCanvasElement>(null);
+  const [boardHeight, setBoardHeight] = useState(0);
+  const fogEnabled = fogPaths !== undefined;
   const draggingRef = useRef(isDragging);
   const followingPlayerRef = useRef<number | null>(null);
   const activePlayer = players.find(({ id }) => id === active);
+  const occupiedCells = useMemo(() => players.map(({ position, routePosition }) =>
+    routePosition ? `route:${routePosition}` : `board:${position}`), [players]);
+  const visibleForTraps = useMemo(() => trapPlacementActive && fogPaths && boardHeight > 0
+    ? fogVisibleCells(fogPaths, occupiedCells, boardHeight) : null,
+  [trapPlacementActive, fogPaths, occupiedCells, boardHeight]);
+  const occupied = useMemo(() => new Set(occupiedCells), [occupiedCells]);
+  const eligible = (key: string) => !placementTrap || isAvailableTrapCell(placementTrap, key, occupied, boardTraps);
+  const canTargetCell = (key: string) => trapPlacementActive &&
+    (!fogPaths || Boolean(visibleForTraps?.has(key) && eligible(key)));
+  const hiddenTargets = visibleForTraps && !fogFinished
+    ? (fogTrapAheadCells ?? []).filter((key) => !visibleForTraps.has(key) && eligible(key)) : [];
+
+  useLayoutEffect(() => {
+    if (!trapPlacementActive || !fogEnabled || !boardRef.current) return;
+    const board = boardRef.current;
+    const measure = () => setBoardHeight(board.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(board);
+    return () => observer.disconnect();
+  }, [trapPlacementActive, fogEnabled]);
+
+  useLayoutEffect(() => {
+    if (!fogPaths || fogFinished) return;
+    setHoverTooltip((tooltip) => tooltip && isFogClear(fogCanvasRef.current, tooltip) ? tooltip : null);
+  }, [fogPaths, fogFinished]);
   const rightSide = activePlayer && (activePlayer.position >= 45 ||
     (activePlayer.branchId ?? 0) >= 45 || (activePlayer.penaltyRouteId ?? 0) >= 3);
   const focusCell = rightSide && activePlayer
@@ -143,10 +184,15 @@ export function GameBoard({
   }
 
   const showCellTooltip = (cell: BoardCell) => {
+    if (fogPaths && !fogFinished && !isFogClear(fogCanvasRef.current, cell)) {
+      setHoverTooltip(null);
+      return;
+    }
     const cellKey = `board:${cell.id}`;
     const { theme, contentType } = getCellTheme(cellKey, String(cell.id), cell.theme);
     const instructions: BoardTooltip['instructions'] = [];
     const bonuses = getTooltipBonuses(cellKey, cell.id, cell.transition ? undefined : theme, contentType);
+    if (cell.id === 0) bonuses.unshift({ icon: '🏁', name: cell.name ?? 'Старт' });
     if (cell.special) bonuses.unshift({ icon: '⭐', name: cell.special });
     if (cell.transition) {
       instructions.push({ icon: '🔀', name: `Переход на клетку ${cell.transition}` });
@@ -156,7 +202,7 @@ export function GameBoard({
       left: cell.left,
       top: cell.top,
       number: cell.id === 0 ? 'S' : String(cell.id),
-      theme: theme || cell.name || 'Обычная клетка',
+      theme: cell.id === 0 ? undefined : theme || cell.name || 'Обычная клетка',
       instructions,
       bonuses,
       players: players.filter((player) => player.position === cell.id),
@@ -164,6 +210,10 @@ export function GameBoard({
   };
 
   const showRouteTooltip = (cell: RouteCell) => {
+    if (fogPaths && !fogFinished && !isFogClear(fogCanvasRef.current, cell)) {
+      setHoverTooltip(null);
+      return;
+    }
     const cellKey = `route:${cell.id}`;
     const { theme, contentType } = getCellTheme(cellKey, cell.id, cell.theme);
     const entry = branchConfigs.find(({ long, short }) => long.includes(cell.id) || short.includes(cell.id))?.entry ??
@@ -204,12 +254,12 @@ export function GameBoard({
         <BoardClickVideos />
 
         <div className="board-cells">
-          {boardCells.map((cell) => (
+          {boardCells.filter(({ id }) => id !== 101).map((cell) => (
             <div
               key={cell.id}
-              className={`board-cell-marker ${trapPlacementActive ? 'board-cell-marker--targetable' : ''} ${selectedTrapCells.includes(`board:${cell.id}`) ? 'board-cell-marker--selected' : ''}`}
+              className={`board-cell-marker ${canTargetCell(`board:${cell.id}`) ? 'board-cell-marker--targetable' : ''} ${selectedTrapCells.includes(`board:${cell.id}`) ? 'board-cell-marker--selected' : ''}`}
               style={{ left: `${cell.left}%`, top: `${cell.top}%` }}
-              onClick={() => trapPlacementActive && onTrapCellSelect(`board:${cell.id}`)}
+              onClick={() => canTargetCell(`board:${cell.id}`) && onTrapCellSelect(`board:${cell.id}`, false, boardHeight)}
               onMouseEnter={() => showCellTooltip(cell)}
               onMouseLeave={clearTooltip}
               onFocus={() => showCellTooltip(cell)}
@@ -229,9 +279,9 @@ export function GameBoard({
           {routeCells.map((cell) => (
             <div
               key={cell.id}
-              className={`board-cell-marker board-route-marker board-route-${cell.route} ${trapPlacementActive && cell.route === 'long' ? 'board-cell-marker--targetable' : ''} ${selectedTrapCells.includes(`route:${cell.id}`) ? 'board-cell-marker--selected' : ''}`}
+              className={`board-cell-marker board-route-marker board-route-${cell.route} ${canTargetCell(`route:${cell.id}`) && cell.route === 'long' ? 'board-cell-marker--targetable' : ''} ${selectedTrapCells.includes(`route:${cell.id}`) ? 'board-cell-marker--selected' : ''}`}
               style={{ left: `${cell.left}%`, top: `${cell.top}%` }}
-              onClick={() => trapPlacementActive && cell.route === 'long' && onTrapCellSelect(`route:${cell.id}`)}
+              onClick={() => canTargetCell(`route:${cell.id}`) && cell.route === 'long' && onTrapCellSelect(`route:${cell.id}`, false, boardHeight)}
               onMouseEnter={() => showRouteTooltip(cell)}
               onMouseLeave={clearTooltip}
             >
@@ -244,6 +294,34 @@ export function GameBoard({
           ))}
         </div>
 
+        {fogPaths && <BoardFog
+          canvasRef={fogCanvasRef}
+          paths={fogPaths}
+          playerCells={occupiedCells}
+          movingPlayerId={isMoving || specialSlide ? active : null}
+          teleporting={specialSlideType === 'teleport'}
+          finished={fogFinished}
+        />}
+        {hiddenTargets.length > 0 && (
+          <div className="board-fog-targets">
+            {hiddenTargets.map((key) => {
+              const cell = fogCells.get(key)!;
+              const selected = selectedTrapCells.includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className="board-fog-target"
+                  style={{ left: `${cell.left}%`, top: `${cell.top}%` }}
+                  aria-label="Клетка под туманом"
+                  aria-pressed={selected}
+                  onMouseEnter={clearTooltip}
+                  onClick={() => onTrapCellSelect(key, true, boardHeight)}
+                />
+              );
+            })}
+          </div>
+        )}
         <div className="board-layer">
           {players.map((player, index) => {
             const routeCell = player.routePosition
@@ -276,31 +354,25 @@ export function GameBoard({
               isThisPlayerSliding && specialSlideType
                 ? getSpecialMovementStyle(slideProgress, specialSlideType)
                 : null;
-            const normalLeft =
-              cell.left +
-              (playersOnCell.length === 1
-                ? 0
-                : ((stackIndex % 3) - 1) * 1.25);
-            const normalTop =
-              cell.top +
-              (playersOnCell.length === 1
-                ? 0
-                : (Math.floor(stackIndex / 3) - 0.5) * 1.6);
+            const isMovingPlayer = isMoving && active === player.id;
+            const stackOffset = isMovingPlayer ? 0 : stackIndex * 20;
 
             return (
               <button
                 key={player.id}
+                data-board-token={player.id}
                 className={`token ${
                   active === player.id ? 'token-active' : ''
                 } ${
-                  isMoving && active === player.id && !isThisPlayerSliding
+                  isMovingPlayer && !isThisPlayerSliding
                     ? 'token-moving'
                     : ''
                 } ${isThisPlayerSliding ? 'token-slide' : ''}`}
                 style={{
-                  left: `${slidePosition ? slidePosition.left : normalLeft}%`,
-                  top: `${slidePosition ? slidePosition.top : normalTop}%`,
+                  left: `${slidePosition?.left ?? cell.left}%`,
+                  top: slidePosition ? `${slidePosition.top}%` : `calc(${cell.top}% - ${stackOffset}px)`,
                   '--token-color': player.color,
+                  '--token-layer': isMovingPlayer ? 20 : 10 - stackIndex,
                   transform: slideStyle
                     ? `translate(-50%, -100%) scale(${slideStyle.scale})`
                     : undefined,
@@ -310,11 +382,6 @@ export function GameBoard({
                     : 'left .38s cubic-bezier(.2,.8,.2,1), top .38s cubic-bezier(.2,.8,.2,1)',
                   animation: isThisPlayerSliding ? 'none' : undefined,
                   pointerEvents: isThisPlayerSliding ? 'none' : 'auto',
-                  zIndex: isThisPlayerSliding
-                    ? 1500
-                    : active === player.id
-                      ? 20
-                      : 10 + index,
                 } as CSSProperties}
                 title={`${player.name} — ${
                   player.routePosition || `клетка ${player.position}`
@@ -381,9 +448,9 @@ export function GameBoard({
                   ))}
                 </div>
               </div>
-              <div className="board-cell-tooltip__theme">
+              {hoverTooltip.theme && <div className="board-cell-tooltip__theme">
                 {hoverTooltip.theme}
-              </div>
+              </div>}
               {hoverTooltip.instructions.map(({ icon, name }) => (
                 <div className="board-cell-tooltip__bonus" key={name}>
                   <span>{icon}</span>

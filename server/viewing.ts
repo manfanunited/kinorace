@@ -204,11 +204,14 @@ export function createViewingStore(db: DatabaseSync) {
       save(player.id, { ...task, duration, sectors });
       return;
     }
-    if (action.type === 'view-skip' && task.movie && getWheelMovieId(task.movie) === action.movieId && !task.isPenalty) {
+    if (action.type === 'view-skip' && (!task.isPenalty || task.forcedShared) &&
+      ((task.movie && getWheelMovieId(task.movie) === action.movieId) ||
+       (task.forcedShared && task.contentType === 'youtube' && action.movieId === ''))) {
       save(player.id, { ...task, skipping: true });
       return;
     }
-    if (action.type === 'view-reroll' && !task.watching && task.movie && getWheelMovieId(task.movie) === action.movieId && task.sectors) {
+    if (action.type === 'view-reroll' && !task.adminAssigned && !task.watching &&
+      task.movie && getWheelMovieId(task.movie) === action.movieId && task.sectors) {
       const { movie, sectors, excludedMovieIds = [] } = task;
       const index = sectors.findIndex((sector) => getWheelMovieId(sector) === action.movieId);
       if (index < 0) throw new GameConflict('Тайтл уже изменился.');
@@ -314,15 +317,20 @@ export function createViewingStore(db: DatabaseSync) {
 
   function completeSkip(player: OnlinePlayer, now: Date) {
     const task = read(player.id);
-    if (!task?.skipping || !task.movie) throw new GameConflict('Пропуск уже отменён.');
+    if (!task?.skipping || (!task.movie && !(task.forcedShared && task.contentType === 'youtube'))) {
+      throw new GameConflict('Пропуск уже отменён.');
+    }
     const movie = task.movie;
     const watchedAt = now.toISOString();
-    const title = getRussianTitle(movie.title, movie.originalTitle);
-    const skipped: WatchedMovie = { ...movie, title, skipped: true, watchedAt };
+    const title = movie ? getRussianTitle(movie.title, movie.originalTitle) : task.theme;
+    const skipped: WatchedMovie = movie ? { ...movie, title, skipped: true, watchedAt } : {
+      imdbId: '', title, year: null, imdbRating: null, kinopoiskRating: null,
+      contentType: 'youtube', skipped: true, watchedAt,
+    };
     db.prepare('INSERT INTO player_events (player_id, message, created_at, watched_movie) VALUES (?, ?, ?, ?)')
       .run(player.id, `${player.name} не посмотрел «${title}». Пропуск тайтла.`, watchedAt, JSON.stringify(skipped));
     clear(player.id);
-    return [...(task.excludedMovieIds || []), movie.imdbId || getWheelMovieId(movie)];
+    return movie ? [...(task.excludedMovieIds || []), movie.imdbId || getWheelMovieId(movie)] : [];
   }
 
   return { read, save, assign, apply, clear, completeSkip, replaceWithLowestRated, prepareWheel, assignForcedTitle };

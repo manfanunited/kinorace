@@ -1,19 +1,19 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { gameBonuses } from '../src/game/bonuses.ts';
+import { finalCellBacktrack, finalCellBacktrackChance, gameBonuses } from '../src/game/bonuses.ts';
 import { usesFinalZoneRules } from '../src/game/filmRoulette.ts';
 import { getGmtPlus5DayKey, getGmtPlus5HoldOnWindow } from '../src/game/effectState.ts';
 import { getChallengeResult, isOnlineChallenge } from '../src/game/bonusChallenges.ts';
 import type { BoardPosition, MovementStep } from '../src/game/forwardMovement.ts';
 import type { PlayerBonus } from '../src/game/model.ts';
-import type { BonusAction, EffectNotice, OnlinePlayer, RollModifier } from '../src/game/online.ts';
+import type { BonusAction, EffectNotice, OnlinePlayer, OnlineSlot, RollModifier } from '../src/game/online.ts';
 import { GameConflict } from './viewing.ts';
 import type { WheelMovie } from '../src/game/wheelMovies.ts';
 
 const flatModifiers = new Map([
   ['quick-step', 1], ['sprint', 2], ['slow-stroll', -1], ['slow-mo', -2],
 ]);
-const definitions = new Map(gameBonuses.map((bonus) => [bonus.id, bonus]));
+const definitions = new Map([...gameBonuses, finalCellBacktrack].map((bonus) => [bonus.id, bonus]));
 const dieModifiers = new Map([
   ['mighty-die', 8], ['weak-cubes', 4],
 ]);
@@ -21,7 +21,7 @@ const holdOnNotice = 'Завтра с 00:00 до 18:00 по GMT+5 бросать
 
 type Award = {
   id: string; winner_id: string; awarded_at: string; used_at: string | null;
-  is_transfer: number; challenge_modifier: number | null; armed: number; hold_started: number;
+  is_transfer: number; is_admin: number; challenge_modifier: number | null; armed: number; hold_started: number;
 };
 type Disorientation = {
   owner_id: number | null;
@@ -84,7 +84,8 @@ export function createBonusStore(db: DatabaseSync) {
     const allowed = (id: string) => allowsSector(player, id) && !(cinephileUsed && id === 'cinephile');
     const storedIds = JSON.parse(row.sectors) as string[];
     const ids = !row.winner_id && personalTraps(player.id, 'negativist').length
-      ? gameBonuses.filter(({ category }) => category === 'negative').map(({ id }) => id)
+      ? [...gameBonuses.filter(({ category }) => category === 'negative').map(({ id }) => id),
+        ...storedIds.filter((id) => id === finalCellBacktrack.id)]
       : storedIds;
     const sectors = ids
       .filter((id) => row.winner_id !== null || allowed(id))
@@ -100,6 +101,7 @@ export function createBonusStore(db: DatabaseSync) {
     const sectors = gameBonuses
       .filter(({ id, category }) => allowsSector(player, id) && (!negativeOnly || category === 'negative'))
       .map(({ id }) => id);
+    if (player.position === 100 && !player.routePosition) sectors.push(finalCellBacktrack.id);
     for (let index = sectors.length - 1; index > 0; index--) {
       const other = randomInt(index + 1);
       [sectors[index], sectors[other]] = [sectors[other], sectors[index]];
@@ -122,7 +124,10 @@ export function createBonusStore(db: DatabaseSync) {
     }
     if (action.type === 'bonus-spin') {
       if (!wheel.winnerId) {
-        const winner = wheel.sectors[randomInt(wheel.sectors.length)];
+        const backtrack = wheel.sectors.find(({ id }) => id === finalCellBacktrack.id);
+        const normal = wheel.sectors.filter(({ id }) => id !== finalCellBacktrack.id);
+        const winner = backtrack && (!normal.length || randomInt(100) < finalCellBacktrackChance)
+          ? backtrack : normal[randomInt(normal.length)];
         db.prepare('UPDATE bonus_wheels SET winner_id = ?, sectors = ? WHERE id = ?')
           .run(winner.id, JSON.stringify(wheel.sectors.map(({ id }) => id)), wheel.id);
         const trap = personalTraps(player.id, 'negativist')[0];
@@ -139,7 +144,7 @@ export function createBonusStore(db: DatabaseSync) {
 
   function awards(playerId: number) {
     return db.prepare(`
-      SELECT id, winner_id, awarded_at, used_at, is_transfer, challenge_modifier, armed, hold_started FROM bonus_wheels
+      SELECT id, winner_id, awarded_at, used_at, is_transfer, is_admin, challenge_modifier, armed, hold_started FROM bonus_wheels
       WHERE player_id = ? AND awarded_at IS NOT NULL ORDER BY awarded_at, rowid
     `).all(playerId) as Award[];
   }
@@ -164,11 +169,12 @@ export function createBonusStore(db: DatabaseSync) {
   function addToProfile(player: OnlinePlayer, now: Date) {
     const counts = { positive: 0, neutral: 0, negative: 0, trap: 0 };
     for (const award of awards(player.id)) {
+      if (award.winner_id === finalCellBacktrack.id) continue;
       const definition = definitions.get(award.winner_id)!;
-      if (!award.is_transfer) counts[definition.category]++;
+      if (!award.is_transfer && !award.is_admin) counts[definition.category]++;
       const effect: PlayerBonus = {
         ...definition, id: award.id, effectId: definition.id, receivedAt: award.awarded_at,
-        source: award.is_transfer ? 'transfer' : 'wheel',
+        source: award.is_admin ? 'admin' : award.is_transfer ? 'transfer' : 'wheel',
         armed: award.armed === 1,
       };
       if (award.used_at || (award.winner_id === 'hold-on' && syncHoldOn(player, award, now))) {
@@ -233,8 +239,8 @@ export function createBonusStore(db: DatabaseSync) {
     return true;
   }
 
-  function announceHoldOn(playerId: number) {
-    saveNotice(playerId, 'Тааак, падажжи', holdOnNotice);
+  function announceHoldOn(playerId: number, announce = true) {
+    if (announce) saveNotice(playerId, 'Тааак, падажжи', holdOnNotice);
   }
 
   function armTwoForOne(player: OnlinePlayer, bonusId: string) {
@@ -326,19 +332,19 @@ export function createBonusStore(db: DatabaseSync) {
     record(player, `«KinoVid-26» после завершения движения. ${message}`, new Date().toISOString());
   }
 
-  function applySputnik(player: OnlinePlayer, awardId: string) {
+  function applySputnik(player: OnlinePlayer, awardId: string, announce = true) {
     const previous = kinoVidValue();
     const next = Math.max(0, previous - 1);
     db.prepare('UPDATE game_effect_state SET kino_vid_x = ? WHERE id = 1').run(next);
     const message = `Значение X для KinoVid-26: ${previous} → ${next}.`;
     consume(player, awardId, `«SputnikVV» сработал. ${message}`);
-    saveNotice(player.id, 'SputnikVV', message);
+    if (announce) saveNotice(player.id, 'SputnikVV', message);
   }
 
-  function applyCinephile(player: OnlinePlayer, awardId: string) {
+  function applyCinephile(player: OnlinePlayer, awardId: string, announce = true) {
     const message = 'Сегодня доступен третий бросок и просмотр. Дополнительный ход действует до конца дня по GMT+5.';
     consume(player, awardId, `«Киноман» сработал. ${message}`);
-    saveNotice(player.id, 'Киноман', message);
+    if (announce) saveNotice(player.id, 'Киноман', message);
   }
 
   function activeAward(playerId: number, effectId: string, awardId?: string) {
@@ -347,7 +353,7 @@ export function createBonusStore(db: DatabaseSync) {
     );
   }
 
-  function applyFastPass(player: OnlinePlayer, awardId: string) {
+  function applyFastPass(player: OnlinePlayer, awardId: string, announce = true) {
     const negative = awards(player.id).filter(({ winner_id, used_at }) =>
       !used_at && definitions.get(winner_id)?.category === 'negative',
     );
@@ -365,16 +371,16 @@ export function createBonusStore(db: DatabaseSync) {
     else if (trap) db.prepare('DELETE FROM personal_traps WHERE id = ?').run(trap.id);
     else db.prepare('DELETE FROM disorientation_traps WHERE target_id = ?').run(player.id);
     consume(player, awardId, `«Fast-pass» сработал. ${message}`);
-    saveNotice(player.id, 'Fast-pass', message);
+    if (announce) saveNotice(player.id, 'Fast-pass', message);
   }
 
-  function cancelNegativeAward(player: OnlinePlayer, award: { id: string; effectId: string }) {
+  function cancelNegativeAward(player: OnlinePlayer, award: { id: string; effectId: string }, announce = true) {
     const protection = definitions.get(award.effectId)?.category === 'negative' && activeAward(player.id, 'fast-pass');
     if (!protection) return false;
     const message = `Отменён выпавший эффект «${definitions.get(award.effectId)!.title}».`;
     consume(player, protection.id, `«Fast-pass» сработал. ${message}`);
     consume(player, award.id, `Fast-pass. ${message}`);
-    saveNotice(player.id, 'Fast-pass', message);
+    if (announce) saveNotice(player.id, 'Fast-pass', message);
     return true;
   }
 
@@ -403,10 +409,59 @@ export function createBonusStore(db: DatabaseSync) {
     return message;
   }
 
-  function applyLeakyPocket(player: OnlinePlayer, awardId: string) {
+  function applyLeakyPocket(player: OnlinePlayer, awardId: string, announce = true) {
     const message = resolvePositiveLoss(player, activePositive(player.id), '«Дырявый карман»');
     consume(player, awardId, `«Дырявый карман» сработал. ${message}`);
-    saveNotice(player.id, 'Дырявый карман', message);
+    if (announce) saveNotice(player.id, 'Дырявый карман', message);
+  }
+
+  function grantFromAdmin(player: OnlinePlayer, effectId: string) {
+    const definition = gameBonuses.find(({ id }) => id === effectId);
+    if (!definition) throw new GameConflict('Такого бонуса нет.');
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO bonus_wheels (id, player_id, sectors, winner_id, awarded_at, is_admin)
+      VALUES (?, ?, '[]', ?, ?, 1)
+    `).run(id, player.id, effectId, now);
+    record(player, `администратор выдал «${definition.title}».`, now);
+    return { id, effectId };
+  }
+
+  function adminList(playerId: number): OnlineSlot['bonuses'] {
+    const list: OnlineSlot['bonuses'] = awards(playerId).map((award) => ({
+      id: award.id, title: definitions.get(award.winner_id)!.title, state: award.used_at ? 'used' : 'active',
+    }));
+    for (const trap of personalTraps(playerId)) {
+      list.push({ id: trap.id, title: definitions.get(trap.effect_id)!.title, state: 'active' });
+    }
+    if (disorientation(playerId)) list.push({ id: `disorientation-${playerId}`, title: 'Дезориентация', state: 'active' });
+    for (const hit of slimeHits(playerId)) {
+      list.push({ id: hit.id, title: `Липкая жижа · ${hit.cell_key}`, state: 'active' });
+    }
+    for (const trap of db.prepare('SELECT id, effect_id, cell_key FROM board_traps WHERE owner_id = ? ORDER BY rowid').all(playerId)) {
+      list.push({ id: String(trap.id), title: `${definitions.get(String(trap.effect_id))!.title} · ${trap.cell_key}`, state: 'placed' });
+    }
+    return list;
+  }
+
+  function removeFromAdmin(player: OnlinePlayer, bonusId: string) {
+    const entry = adminList(player.id).find(({ id }) => id === bonusId);
+    if (!entry) throw new GameConflict('Этот бонус уже недоступен.');
+    if (bonusId === `disorientation-${player.id}`) {
+      db.prepare('DELETE FROM disorientation_traps WHERE target_id = ?').run(player.id);
+    } else {
+      db.prepare('DELETE FROM bonus_wheels WHERE id = ? AND player_id = ? AND awarded_at IS NOT NULL').run(bonusId, player.id);
+      db.prepare('DELETE FROM personal_traps WHERE id = ? AND target_id = ?').run(bonusId, player.id);
+      db.prepare('DELETE FROM slime_hits WHERE id = ? AND player_id = ?').run(bonusId, player.id);
+      db.prepare('DELETE FROM board_traps WHERE id = ? AND owner_id = ?').run(bonusId, player.id);
+    }
+    record(player, `администратор удалил «${entry.title}».`, new Date().toISOString());
+  }
+
+  function pendingAdminBacktrack(playerId: number) {
+    return awards(playerId).find(({ is_admin, winner_id, used_at }) =>
+      is_admin && winner_id === 'forgot-something' && !used_at);
   }
 
   function blockPersonalTrap(target: OnlinePlayer, source: string) {
@@ -503,7 +558,7 @@ export function createBonusStore(db: DatabaseSync) {
     const positive = trap === 'pickpocket' ? activePositive(target.id) : [];
     if (trap === 'pickpocket' && !positive.length) throw new GameConflict('У выбранного игрока больше нет положительных эффектов.');
     const stolen = stolenId && awards(target.id).find(({ id, used_at, winner_id, awarded_at }) =>
-      id === stolenId && !used_at &&
+      id === stolenId && !used_at && winner_id !== finalCellBacktrack.id &&
       (winner_id !== 'hold-on' || getGmtPlus5HoldOnWindow(awarded_at).endsAt > Date.now()),
     );
     if (stolenId && (!stolen || activeAward(player.id, stolen.winner_id))) {
@@ -689,5 +744,6 @@ export function createBonusStore(db: DatabaseSync) {
     activeAward, placeDisorientation, applyDisorientation, disorientationValues, record,
     notifyActivity, prepareLandingNotice, pendingChallenge, completeChallenge,
     holdOnUntil, announceHoldOn, armTwoForOne, addSlimeHit, personalTraps, consumePersonalTrap, placePersonalTrap,
+    grantFromAdmin, adminList, removeFromAdmin, pendingAdminBacktrack, blockPersonalTrap, saveNotice,
   };
 }

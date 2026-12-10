@@ -98,3 +98,124 @@
   border: 1px solid #aa8748;
   border-radius: 10px;
 }
+.kinogonka-brand--timer .kinogonka-title {
+  border-radius: 14px 14px 0 0;
+  box-shadow: none;
+}
+
+.kinogonka-timer {
+  display: block;
+  padding: 5px 12px 6px;
+  border: 2px solid #f4d27a;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: linear-gradient(155deg, #332723, #201b22);
+  color: #ffe4a1;
+  box-shadow: 0 4px 0 #93621d, 0 8px 20px rgba(0, 0, 0, 0.2);
+  text-align: center;
+  font-size: 0.84em;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+}
+
+.online-admin-race {
+  margin: 0 0 1rem;
+  padding: 1rem;
+  border: 1px solid #d6aa54;
+  border-radius: 12px;
+}
+
+.online-admin-bonuses {
+  padding: 0.65rem;
+  border: 1px solid #d6aa54;
+  border-radius: 10px;
+}
+
+.online-admin-bonuses summary {
+  cursor: pointer;
+  color: #f4d27a;
+}
+
+.online-admin-bonuses form {
+  margin-top: 0.65rem;
+}
+
+.online-admin-race h2 {
+  margin: 0 0 0.75rem;
+}
+
+.online-admin-race output {
+  color: #f4d27a;
+  font-variant-numeric: tabular-nums;
+}
+
+.online-daily-limit {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.online-daily-limit input {
+  accent-color: #e6bc62;
+}
+
+.online-race-duration {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(75px, 1fr));
+  gap: 0.65rem;
+}
+
+.online-race-duration input {
+  width: 100%;
+}
+
+.online-race-status {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 26;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.online-race-overlay {
+  z-index: 5100;
+}
+
+.online-race-results {
+  position: relative;
+  width: min(720px, calc(100vw - 2rem));
+  padding: 2rem;
+  text-align: center;
+}
+
+.online-race-results--victory {
+  border-color: #f4d27a;
+  box-shadow: 0 0 48px #e6ad5070;
+  background-image: radial-gradient(ellipse at top, #9d5a2166, transparent 70%);
+  color: #f4d27a;
+}
+
+.online-race-table {
+  margin: 1rem 0;
+  overflow: auto;
+}
+
+.online-race-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.online-race-table :is(th, td) {
+  padding: 0.45rem;
+  border-bottom: 1px solid #d6aa5460;
+}
+
+.online-race-table__current {
+  background: #d6aa5430;
+}
