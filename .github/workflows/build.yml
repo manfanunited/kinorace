@@ -1,0 +1,38 @@
+name: Build Kinogonka
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build -- --mode online
+      - name: Package release
+        run: |
+          mkdir release
+          tar -czf "release/kinorace-${GITHUB_SHA}.tar.gz" dist server src/game deploy package.json
+          cd release
+          sha256sum "kinorace-${GITHUB_SHA}.tar.gz" > "kinorace-${GITHUB_SHA}.tar.gz.sha256"
+      - name: Check packaged API and SQLite backup
+        run: bash deploy/smoke-release.sh "release/kinorace-${GITHUB_SHA}.tar.gz"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: kinorace-${{ github.sha }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14

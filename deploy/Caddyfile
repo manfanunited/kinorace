@@ -1,0 +1,16 @@
+game.example.com {
+  encode zstd gzip
+
+  handle /api/* {
+    reverse_proxy 127.0.0.1:8787
+  }
+
+  handle {
+    root * /opt/kinorace/current/dist
+    route {
+      try_files {path} /index.html
+      header /index.html Cache-Control "no-cache"
+    }
+    file_server
+  }
+}

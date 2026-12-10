@@ -1,10 +1,12 @@
 type SharedWatchInviteModalProps = {
   joining: boolean;
   hostNames: string[];
+  busy?: boolean;
+  error?: string;
   onChoose: (accept: boolean) => void;
 };
 
-export function SharedWatchInviteModal({ joining, hostNames, onChoose }: SharedWatchInviteModalProps) {
+export function SharedWatchInviteModal({ joining, hostNames, busy, error, onChoose }: SharedWatchInviteModalProps) {
   return (
     <div className="branch-choice-overlay shared-watch-invite-overlay">
       <section className="branch-choice" role="dialog" aria-modal="true">
@@ -15,10 +17,11 @@ export function SharedWatchInviteModal({ joining, hostNames, onChoose }: SharedW
             : 'Хотите устроить совместный просмотр?'}</h2>
           {hostNames.length > 0 && <span>На этой клетке ждут: {hostNames.join(', ')}</span>}
         </header>
-        <div className="branch-choice__options">
+        <div className="shared-watch-invite__actions">
           <button
             className="branch-choice__option"
             type="button"
+            disabled={busy}
             onClick={() => onChoose(true)}
           >
             <strong>Да</strong>
@@ -26,11 +29,13 @@ export function SharedWatchInviteModal({ joining, hostNames, onChoose }: SharedW
           <button
             className="branch-choice__option"
             type="button"
+            disabled={busy}
             onClick={() => onChoose(false)}
           >
             <strong>Нет</strong>
           </button>
         </div>
+        {error && <p className="film-review__error" role="alert">{error}</p>}
       </section>
     </div>
   );

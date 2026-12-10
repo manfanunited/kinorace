@@ -1,9 +1,27 @@
+export const themeTrapIds = ['author-recommendation', 'old-tape', 'manipulator'] as const;
+export type ThemeTrapKind = typeof themeTrapIds[number];
+
+export const themeTrapPresets = {
+  'author-recommendation': 'Фильмы с оценкой ниже 5 по IMDb',
+  'old-tape': 'Фильмы 1985-ого года и ранее',
+};
+
+export function isThemeTrap(id: string): id is ThemeTrapKind {
+  return themeTrapIds.some((effectId) => effectId === id);
+}
+
 export type BoardTrapKind =
   | 'sticky-slime'
   | 'one-way-magnet'
-  | 'author-recommendation'
-  | 'old-tape'
-  | 'manipulator';
+  | ThemeTrapKind;
+
+export function isBoardTrap(id: string): id is BoardTrapKind {
+  return id === 'sticky-slime' || id === 'one-way-magnet' || isThemeTrap(id);
+}
+
+export function conflictsWithBoardTrap(effectId: string, existingId: string) {
+  return effectId === existingId || (isThemeTrap(effectId) && isThemeTrap(existingId));
+}
 
 export type BoardTrap = {
   id: string;

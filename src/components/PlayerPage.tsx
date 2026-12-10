@@ -4,6 +4,7 @@ import {
   boardCells,
   routeCells,
   type Player,
+  type PlayerBonus,
 } from '../game/model';
 import { formatGameHistoryTime, type GameHistoryEntry } from '../game/history';
 import { getPlayerRank } from '../game/playerProgress';
@@ -13,10 +14,31 @@ type PlayerPageProps = {
   players: Player[];
   history: GameHistoryEntry[];
   onClose: () => void;
-  onApplyBonus: (playerId: number, bonusId: string) => void;
+  onApplyBonus?: (playerId: number, bonusId: string) => void;
 };
 
 type ProfileTab = 'history' | 'effects';
+
+const sourceLabels = {
+  wheel: 'Из колеса',
+  player: 'От другого игрока',
+  'cell-trap': 'С клетки-ловушки',
+};
+
+const categoryLabels = {
+  positive: 'Положительный',
+  neutral: 'Нейтральный',
+  negative: 'Негативный',
+  trap: 'Ловушка',
+};
+
+function EffectSourceBadge({ bonus }: { bonus: PlayerBonus }) {
+  const source = bonus.source ?? (bonus.effectId === 'sticky-slime-penalty' || bonus.targetCell
+    ? 'cell-trap'
+    : bonus.ownerPlayerId !== undefined || bonus.targetPlayerId !== undefined ? 'player' : 'wheel');
+  if (source === 'transfer') return null;
+  return <span className={`player-profile__effect-source player-profile__effect-source--${source}`}>{sourceLabels[source]}</span>;
+}
 
 const dicePipPositions: Record<number, number[]> = {
   1: [4],
@@ -268,17 +290,23 @@ export function PlayerPage({
                         {player.activeBonuses.map((bonus) => (
                           <li key={bonus.id}>
                             <div className="player-profile__effect-copy">
+                              <div className="player-profile__effect-badges">
+                                <EffectSourceBadge bonus={bonus} />
+                                <span className={`player-profile__effect-category player-profile__effect-category--${bonus.category}`}>
+                                  {categoryLabels[bonus.category]}
+                                </span>
+                              </div>
                               <strong>{bonus.title}</strong>
                               <span>{bonus.description}</span>
                               <small>{bonus.targetPlayerId !== undefined || bonus.ownerPlayerId !== undefined
                                 ? 'Эффект наложен на игрока'
                                 : bonus.timing === 'anytime'
-                                ? 'Можно активировать в удобный момент'
+                                ? bonus.armed ? 'Подготовлен к следующему просмотру' : 'Можно активировать в удобный момент'
                                 : bonus.category === 'trap'
                                   ? 'Активируй, чтобы установить ловушку'
                                   : 'Ожидает подходящего события'}</small>
                             </div>
-                            {bonus.ownerPlayerId === undefined && bonus.targetPlayerId === undefined &&
+                            {onApplyBonus && !bonus.armed && bonus.ownerPlayerId === undefined && bonus.targetPlayerId === undefined &&
                               (bonus.timing === 'anytime' || bonus.category === 'trap') && <button
                                 type="button"
                                 onClick={() => onApplyBonus(player.id, bonus.id)}

@@ -3,7 +3,7 @@ import {
   penaltyConfigs,
   getRouteCellLabel,
   type Player,
-} from './model';
+} from './model.ts';
 
 export function getRaceProgress(player: Player) {
   if (player.routePosition && player.branchId && player.branchKind) {

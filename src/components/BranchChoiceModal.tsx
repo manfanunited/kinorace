@@ -3,6 +3,8 @@ import { branchConfigs, type BranchKind, type Player } from '../game/model';
 type BranchChoiceModalProps = {
   branchChoice: { playerId: number; branchId: number } | null;
   players: Player[];
+  disabled?: boolean;
+  error?: string;
   onChoose: (
     playerId: number,
     branchId: number,
@@ -32,6 +34,8 @@ const routeOptions: { kind: BranchKind; title: string; details: string }[] = [
 export function BranchChoiceModal({
   branchChoice,
   players,
+  disabled,
+  error,
   onChoose,
 }: BranchChoiceModalProps) {
   if (!branchChoice) return null;
@@ -64,6 +68,7 @@ export function BranchChoiceModal({
               key={option.kind}
               className={`branch-choice__option branch-choice__option--${option.kind}`}
               type="button"
+              disabled={disabled}
               onClick={() =>
                 onChoose(
                   player.id,
@@ -78,6 +83,7 @@ export function BranchChoiceModal({
             </button>
           ))}
         </div>
+        {error && <p className="film-review__error" role="alert">{error}</p>}
       </section>
     </div>
   );

@@ -4,11 +4,13 @@ import { X } from 'lucide-react';
 type Props = {
   theme: string;
   mode: 'letter' | 'imdb';
+  busy?: boolean;
+  actionError?: string;
   onClose: () => void;
   onSubmit: (value: string) => void;
 };
 
-export function SpecialThemePromptModal({ theme, mode, onClose, onSubmit }: Props) {
+export function SpecialThemePromptModal({ theme, mode, busy, actionError, onClose, onSubmit }: Props) {
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const isLetter = mode === 'letter';
@@ -49,8 +51,8 @@ export function SpecialThemePromptModal({ theme, mode, onClose, onSubmit }: Prop
           <p>{isLetter
             ? 'Выбери букву, на которую будет начинаться тайтл, не выбирай сложные буквы по типу ъ, ь и подобные'
             : 'Выбери фильм или сериал на своё усмотрение и вставь ссылку на его страницу IMDb.'}</p>
-          {error && <p className="film-review__error" role="alert">{error}</p>}
-          <button className="gold-primary-action" type="submit">{isLetter ? 'Продолжить к рулетке' : 'Перейти к просмотру'}</button>
+          {(error || actionError) && <p className="film-review__error" role="alert">{error || actionError}</p>}
+          <button className="gold-primary-action" type="submit" disabled={busy}>{isLetter ? 'Крутить барабан' : 'Перейти к просмотру'}</button>
         </form>
       </section>
     </div>

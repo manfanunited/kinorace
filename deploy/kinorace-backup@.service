@@ -1,0 +1,20 @@
+[Unit]
+Description=Kinogonka SQLite backup (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/kinorace/backup.env
+LoadCredential=restic-password:/etc/kinorace/restic-password
+RuntimeDirectory=kinorace-backup-%i
+RuntimeDirectoryMode=0700
+StateDirectory=kinorace-backup
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/bin/bash /opt/kinorace/current/deploy/backup.sh %i
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

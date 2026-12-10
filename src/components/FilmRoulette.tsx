@@ -6,6 +6,8 @@ import {
   type FormEvent,
 } from 'react';
 import { ArrowLeft, Film, X } from 'lucide-react';
+import { EffectBadges, seriesDiscountTitle, viewingEffectTitles } from './EffectBadges';
+import { SeriesWatchDuration } from './SeriesWatchDuration';
 import {
   formatMovieDuration,
   fetchWheelMovieMeta,
@@ -16,13 +18,22 @@ import {
   type WheelMovie,
 } from '../game/wheelMovies';
 import type { FilmRouletteRequest } from '../game/filmRoulette';
+import { createManualMovie, getWheelMovieId, parseTitleLink, type CustomTitleType } from '../game/customWheelMovie';
 
 type FilmRouletteProps = {
   request: FilmRouletteRequest;
   onStartWatching: (movie: WheelMovie) => void;
   onSkip: (movie: WheelMovie, excludedMovieIds: string[]) => void;
   allowSkip?: boolean;
-  allowStartWatching?: boolean;
+  allowReroll?: boolean;
+  onSpinRequest?: (custom: WheelMovie[]) => Promise<{ movie: WheelMovie; sectors: WheelMovie[] } | undefined>;
+  onRerollRequest?: (movie: WheelMovie, reason: string) => void;
+  onUndoReroll?: () => void;
+  busy?: boolean;
+  actionError?: string;
+  seriesMinutes?: 120 | 240;
+  sharedSeries?: boolean;
+  viewingEffects?: string[];
   onReroll: (movie: WheelMovie, reason: string) => void;
   onSelectionChange: (
     movie: WheelMovie | null,
@@ -33,7 +44,6 @@ type FilmRouletteProps = {
 };
 
 type Phase = 'ready' | 'spinning' | 'result' | 'reroll';
-type CustomTitleType = 'movie' | 'series';
 
 const sectorColors = [
   '#d84a52', '#e4773d', '#d5a83e', '#779b4d', '#398d83',
@@ -65,60 +75,6 @@ function chooseWheelMovies(
   return shuffled.slice(0, 20);
 }
 
-function getWheelMovieId(movie: WheelMovie) {
-  return movie.wheelId || movie.imdbId;
-}
-
-function parseTitleLink(value: string) {
-  try {
-    const url = new URL(value.trim());
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-
-    if (url.hostname === 'imdb.com' || url.hostname.endsWith('.imdb.com')) {
-      const imdbId = url.pathname.match(/\/title\/(tt\d+)/i)?.[1]?.toLowerCase();
-      if (!imdbId) return null;
-      return {
-        url: `https://www.imdb.com/title/${imdbId}/`,
-        imdbId,
-        wheelId: undefined,
-        fallbackTitle: `IMDb ${imdbId}`,
-      };
-    }
-
-    if (url.hostname === 'kinopoisk.ru' || url.hostname.endsWith('.kinopoisk.ru')) {
-      const match = url.pathname.match(/\/(film|series)\/(\d+)/i);
-      if (!match) return null;
-      const [, titleKind, kinopoiskId] = match;
-      return {
-        url: `https://www.kinopoisk.ru/${titleKind.toLowerCase()}/${kinopoiskId}/`,
-        imdbId: '',
-        wheelId: `kinopoisk-${kinopoiskId}`,
-        fallbackTitle: `Кинопоиск №${kinopoiskId}`,
-      };
-    }
-  } catch {
-    return null;
-  }
-
-  return null;
-}
-
-function createManualMovie(title: string, type: CustomTitleType, sourceUrl: string): WheelMovie {
-  const normalizedTitle = title.trim();
-  const parsedLink = parseTitleLink(sourceUrl);
-  return {
-    imdbId: parsedLink?.imdbId || '',
-    wheelId: parsedLink?.wheelId || parsedLink?.imdbId || `manual-${type}-${normalizedTitle.toLocaleLowerCase()}`,
-    title: normalizedTitle || parsedLink?.fallbackTitle || '',
-    originalTitle: normalizedTitle || parsedLink?.fallbackTitle || '',
-    year: null,
-    imdbRating: null,
-    kinopoiskRating: null,
-    contentType: type,
-    isCustom: true,
-    sourceUrl: parsedLink?.url,
-  };
-}
 
 function getRotationTarget(
   currentRotation: number,
@@ -133,16 +89,25 @@ export function FilmRoulette({
   onStartWatching,
   onSkip,
   allowSkip = true,
-  allowStartWatching = true,
+  allowReroll = true,
+  onSpinRequest,
+  onRerollRequest,
+  onUndoReroll,
+  busy = false,
+  actionError,
+  seriesMinutes,
+  sharedSeries,
+  viewingEffects = [],
   onReroll,
   onSelectionChange,
   onClose,
 }: FilmRouletteProps) {
   const initialCustomMovie = request.sectors?.find((movie) => movie.isCustom);
   const initialCustomMovie2 = request.sectors?.find((movie) => movie.isCustom && movie.customSlot === 1);
-  const requiredCustomCount = request.luckWheel
+  const allowedCustomCount = request.luckWheel && !(onSpinRequest && request.luckWheelStarted)
     ? Math.max(1, request.extraCustomCount || 0)
     : request.extraCustomCount || 0;
+  const requiredCustomCount = onSpinRequest ? Number(Boolean(request.luckWheel && !request.luckWheelStarted)) : allowedCustomCount;
   const randomSectorCount = request.luckWheel ? 20 - requiredCustomCount : 20;
   const [sectors, setSectors] = useState(
     () => request.sectors?.map((movie) => movie.isCustom && movie.customSlot === undefined
@@ -154,6 +119,12 @@ export function FilmRoulette({
     )
       .slice(0, randomSectorCount),
   );
+  const personalSectors = sectors.filter(({ isCustom }) => isCustom);
+  const personalTitlesReady = personalSectors.length >= requiredCustomCount &&
+    (!onSpinRequest || !requiredCustomCount || personalSectors.some(({ customSlot }) => customSlot === 0));
+  const visibleSectors = onSpinRequest && sectors.length > 20
+    ? [...sectors.filter(({ isCustom }) => !isCustom).slice(0, 20 - personalSectors.length), ...personalSectors]
+    : sectors;
   const [excludedMovieIds, setExcludedMovieIds] = useState(
     () => request.excludedMovieIds || [],
   );
@@ -215,7 +186,7 @@ export function FilmRoulette({
               title: getRussianTitle(current.title, typeof meta.name === 'string' ? meta.name : undefined, typeof meta.originalTitle === 'string' ? meta.originalTitle : undefined),
               originalTitle: typeof meta.originalTitle === 'string' ? meta.originalTitle : current.originalTitle,
               year: Number.parseInt(String(meta.year || ''), 10) || current.year,
-              imdbRating: Number.isFinite(rating) ? rating : null,
+              imdbRating: Number.isFinite(rating) ? rating : current.imdbRating,
               duration: formatMovieDuration(meta.runtime) || current.duration,
               posterUrl: typeof meta.poster === 'string' ? meta.poster : current.posterUrl,
             }
@@ -247,17 +218,17 @@ export function FilmRoulette({
 
   const changeCustomTitle = (title: string) => {
     setCustomTitle(title);
-    if (requiredCustomCount) saveCustomSector(title, customType, customLink, 0);
+    if (allowedCustomCount) saveCustomSector(title, customType, customLink, 0);
   };
 
   const changeCustomLink = (link: string) => {
     setCustomLink(link);
-    if (requiredCustomCount) saveCustomSector(customTitle, customType, link, 0);
+    if (allowedCustomCount) saveCustomSector(customTitle, customType, link, 0);
   };
 
   const changeCustomType = (type: CustomTitleType) => {
     setCustomType(type);
-    if (requiredCustomCount && (customTitle.trim() || parseTitleLink(customLink))) {
+    if (allowedCustomCount && (customTitle.trim() || parseTitleLink(customLink))) {
       saveCustomSector(customTitle, type, customLink, 0);
     }
   };
@@ -277,28 +248,36 @@ export function FilmRoulette({
     if (customTitle2.trim() || parseTitleLink(customLink2)) saveCustomSector(customTitle2, type, customLink2, 1);
   };
 
-  const spin = () => {
+  const spin = async () => {
     if (
-      phase !== 'ready' ||
+      phase !== 'ready' || busy ||
       sectors.length === 0 ||
-      sectors.filter((movie) => movie.isCustom).length < requiredCustomCount ||
-      (request.luckWheel && !request.luckWheelStarted && sectors.filter((movie) => movie.isCustom).length < requiredCustomCount)
+      !personalTitlesReady
     ) return;
     if (pendingRerollAudit) {
       onReroll(pendingRerollAudit.movie, pendingRerollAudit.reason);
       setPendingRerollAudit(null);
     }
     setRerollReturn(null);
-    const totalWeight = sectors.reduce((sum, movie) => sum + (movie.wheelWeight || 1), 0);
+    const serverResult = onSpinRequest ? await onSpinRequest(
+      allowedCustomCount ? [...personalSectors].sort((a, b) => (a.customSlot ?? 0) - (b.customSlot ?? 0)) : [],
+    ) : undefined;
+    if (onSpinRequest && !serverResult) return;
+    const spinSectors = serverResult?.sectors || sectors;
+    const totalWeight = spinSectors.reduce((sum, movie) => sum + (movie.wheelWeight || 1), 0);
     let ticket = Math.random() * totalWeight;
-    const winnerIndex = sectors.findIndex((movie) => {
-      ticket -= movie.wheelWeight || 1;
-      return ticket < 0;
-    });
-    const selectedMovie = sectors[winnerIndex];
-    onSelectionChange(selectedMovie, sectors, excludedMovieIds);
+    const winnerIndex = serverResult
+      ? spinSectors.findIndex((movie) => getWheelMovieId(movie) === getWheelMovieId(serverResult.movie))
+      : spinSectors.findIndex((movie) => {
+          ticket -= movie.wheelWeight || 1;
+          return ticket < 0;
+        });
+    if (winnerIndex < 0) return;
+    const selectedMovie = spinSectors[winnerIndex];
+    if (serverResult) setSectors(spinSectors);
+    onSelectionChange(selectedMovie, spinSectors, excludedMovieIds);
     const anglePerWeight = 360 / totalWeight;
-    const sectorStart = sectors.slice(0, winnerIndex).reduce((sum, movie) => sum + (movie.wheelWeight || 1), 0);
+    const sectorStart = spinSectors.slice(0, winnerIndex).reduce((sum, movie) => sum + (movie.wheelWeight || 1), 0);
     const sectorCenter = (sectorStart + (selectedMovie.wheelWeight || 1) / 2) * anglePerWeight;
     const nextRotation = getRotationTarget(rotationRef.current, sectorCenter);
 
@@ -318,7 +297,11 @@ export function FilmRoulette({
 
   const submitReroll = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!winner || !rerollReason.trim()) return;
+    if (!winner || !rerollReason.trim() || busy) return;
+    if (onRerollRequest) {
+      onRerollRequest(winner, rerollReason.trim());
+      return;
+    }
 
     const winnerIndex = sectors.findIndex((movie) => getWheelMovieId(movie) === getWheelMovieId(winner));
     const nextExcludedMovieIds = winner.imdbId
@@ -359,18 +342,20 @@ export function FilmRoulette({
     changePhase('result');
   };
 
+  const wheelWeight = visibleSectors.reduce((sum, movie) => sum + (movie.wheelWeight ?? 1), 0);
+  const anglePerWeight = wheelWeight ? 360 / wheelWeight : 0;
   const wheel = (
     <div className={`film-wheel ${phase === 'spinning' ? 'is-spinning' : ''}`}>
-      {sectors.length > 0 ? (
+      {visibleSectors.length > 0 ? (
         <div
           ref={wheelRef}
           className="film-wheel__disc"
           style={{
-            '--sector-angle': `${360 / sectors.reduce((sum, movie) => sum + (movie.wheelWeight || 1), 0)}deg`,
+            '--sector-angle': `${anglePerWeight}deg`,
             transform: `rotate(${rotation}deg)`,
-            background: `conic-gradient(${sectors.reduce<Array<string>>((stops, movie, index) => {
-              const start = sectors.slice(0, index).reduce((sum, item) => sum + (item.wheelWeight || 1), 0) * (360 / sectors.reduce((sum, item) => sum + (item.wheelWeight || 1), 0));
-              const end = start + (movie.wheelWeight || 1) * (360 / sectors.reduce((sum, item) => sum + (item.wheelWeight || 1), 0));
+            background: `conic-gradient(${visibleSectors.reduce<Array<string>>((stops, movie, index) => {
+              const start = visibleSectors.slice(0, index).reduce((sum, item) => sum + (item.wheelWeight ?? 1), 0) * anglePerWeight;
+              const end = start + (movie.wheelWeight ?? 1) * anglePerWeight;
               const color = sectorColors[index % sectorColors.length];
               if (index === 0) stops.push('#e8c974 0deg 0.4deg');
               stops.push(`${color} ${start + 0.4}deg ${Math.max(start + 0.4, end - 0.4)}deg`);
@@ -380,10 +365,9 @@ export function FilmRoulette({
             transitionDuration: phase === 'spinning' ? '10s' : '0s',
           } as CSSProperties}
         >
-          {sectors.map((movie, index) => {
-            const totalWeight = sectors.reduce((sum, item) => sum + (item.wheelWeight || 1), 0);
-            const startWeight = sectors.slice(0, index).reduce((sum, item) => sum + (item.wheelWeight || 1), 0);
-            const sectorCenter = (startWeight + (movie.wheelWeight || 1) / 2) * (360 / totalWeight);
+          {visibleSectors.map((movie, index) => {
+            const startWeight = visibleSectors.slice(0, index).reduce((sum, item) => sum + (item.wheelWeight ?? 1), 0);
+            const sectorCenter = (startWeight + (movie.wheelWeight ?? 1) / 2) * anglePerWeight;
             return (
               <span
                 key={`${getWheelMovieId(movie)}-${index}`}
@@ -416,19 +400,18 @@ export function FilmRoulette({
       type="button"
       onClick={spin}
       disabled={
-        phase !== 'ready' ||
+        phase !== 'ready' || busy ||
         sectors.length === 0 ||
-        sectors.filter((movie) => movie.isCustom).length < requiredCustomCount ||
-        (request.luckWheel && !request.luckWheelStarted && sectors.filter((movie) => movie.isCustom).length < requiredCustomCount)
+        !personalTitlesReady
       }
     >
       {phase === 'spinning' ? 'Крутим колесо…' : 'Халява приди'}
     </button>
   );
 
-  const luckWheelEntry = requiredCustomCount > 0 && (
+  const luckWheelEntry = (allowedCustomCount > 0 || (request.luckWheel && phase === 'spinning')) && (
     <aside className="luck-wheel-entry">
-      <h2>Твой вариант (обязательно)</h2>
+      <h2>Твой вариант{requiredCustomCount ? ' (обязательно)' : ' (необязательно)'}</h2>
       {request.contentType === 'mixed' && (
         <fieldset
           className="luck-wheel-entry__type"
@@ -481,8 +464,8 @@ export function FilmRoulette({
         onChange={(event) => changeCustomLink(event.target.value)}
         placeholder="https://…"
       />
-      {requiredCustomCount > 1 && <>
-        <h2>Твой второй вариант</h2>
+      {allowedCustomCount > 1 && <>
+        <h2>Твой второй вариант{onSpinRequest ? ' (необязательно)' : ''}</h2>
         {request.contentType === 'mixed' && (
           <fieldset
             className="luck-wheel-entry__type"
@@ -577,14 +560,15 @@ export function FilmRoulette({
               onChange={(event) => setRerollReason(event.target.value)}
               placeholder="Укажи причину рерола"
               rows={3}
+              maxLength={onRerollRequest ? 500 : undefined}
               required
             />
             <p className="film-reroll-form__hint">
               Тайтла нет на просмотровых сайтах; нет русской озвучки; он нарушает законы РФ;
               не соответствует теме спецклетки; игрок уже смотрел его.
             </p>
-            {rerollError && <p className="film-reroll-form__error" role="alert">{rerollError}</p>}
-            <button className="gold-primary-action" type="submit">Рерол</button>
+            {(rerollError || actionError) && <p className="film-reroll-form__error" role="alert">{rerollError || actionError}</p>}
+            <button className="gold-primary-action" type="submit" disabled={busy}>Рерол</button>
           </form>
         </section>
       </div>
@@ -592,6 +576,10 @@ export function FilmRoulette({
   }
 
   if (phase === 'result' && winner) {
+    const type = (winner.contentType ?? request.contentType) === 'series' ? 'series' : 'movie';
+    const effectTitles = [...viewingEffectTitles(type, request.player.activeBonuses), ...viewingEffects];
+    const plannedMinutes = request.isFinalZone || effectTitles.includes('Серийный маньяк')
+      ? 240 : seriesMinutes ?? request.seriesMinutes ?? (request.seriesDiceCount === 2 ? 240 : 120);
     return (
       <div className="film-roulette-overlay film-roulette-overlay--wheel" role="dialog" aria-modal="true">
         <section className="film-result">
@@ -662,30 +650,34 @@ export function FilmRoulette({
             </a>
           )}
 
+          <EffectBadges titles={effectTitles.filter((title) => title !== seriesDiscountTitle)} />
+          {type === 'series' && <SeriesWatchDuration minutes={plannedMinutes} shared={sharedSeries} effects={effectTitles} />}
           <button
             className="film-result__start gold-primary-action"
             type="button"
             onClick={() => onStartWatching(winner)}
-            disabled={!allowStartWatching}
+            disabled={busy}
           >
-            {allowStartWatching ? 'Что ж, посмотрим' : 'Можно начать после 18:00 GMT+5'}
+            Что ж, посмотрим
           </button>
           <div className="film-result__decision-actions">
             {!request.isPenalty && allowSkip && <button
               className="film-result__secondary-action"
               type="button"
               onClick={() => onSkip(winner, excludedMovieIds)}
+              disabled={busy}
             >
               Не хочу
             </button>}
-            <button
+            {allowReroll && <button
               className="film-result__secondary-action"
               type="button"
               onClick={() => changePhase('reroll')}
             >
               Рерол
-            </button>
+            </button>}
           </div>
+          {actionError && <p role="alert">{actionError}</p>}
         </section>
       </div>
     );
@@ -710,8 +702,11 @@ export function FilmRoulette({
             «Из грязи в князи»: тайтл с худшим рейтингом получает шанс ×5
           </p>
         )}
+        {request.extraCustomCount && onSpinRequest && (
+          <EffectBadges titles={['Вершитель судеб']} />
+        )}
 
-        {request.luckWheel || request.extraCustomCount ? (
+        {luckWheelEntry ? (
           <div className="luck-wheel-layout">
             <div className="luck-wheel-layout__wheel">
               {wheel}
@@ -723,12 +718,14 @@ export function FilmRoulette({
           {wheel}
           {spinButton}
         </>}
-        {rerollReturn && phase === 'ready' && (
+        {actionError && <p className="film-review__error" role="alert">{actionError}</p>}
+        {(rerollReturn || onUndoReroll) && phase === 'ready' && (
           <button
             className="film-roulette__back"
             type="button"
             aria-label="Вернуться к предыдущему тайтлу"
-            onClick={restoreRerolledMovie}
+            onClick={onUndoReroll || restoreRerolledMovie}
+            disabled={busy}
           >
             <ArrowLeft size={20} />
           </button>

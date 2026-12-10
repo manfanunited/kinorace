@@ -1,15 +1,19 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
 import {
   boardCells,
+  branchConfigs,
+  penaltyConfigs,
   routeCells,
   type BoardCell,
   type Player,
   type RouteCell,
 } from '../game/model';
-import { cellRules } from '../game/cellRules';
+import { boardThemeOptions, cellRules, type CellContentType } from '../game/cellRules';
 import type { BoardTrap } from '../game/effectState';
 import { gameBonuses } from '../game/bonuses';
+import { isLuckWheelCell } from '../game/filmRoulette';
+import { getSpecialThemeFlow } from '../game/specialThemes';
 import {
   getSpecialMovementPosition,
   getSpecialMovementStyle,
@@ -27,6 +31,7 @@ export type BoardTooltip = {
   top: number;
   number: string;
   theme?: string;
+  instructions: { icon: string; name: string }[];
   bonuses: { icon: string; name: string }[];
   players: Player[];
 };
@@ -50,6 +55,8 @@ type GameBoardProps = {
   onMouseUp: () => void;
 };
 
+const themeTypes = boardThemeOptions();
+
 export function GameBoard({
   players,
   boardTraps,
@@ -69,6 +76,45 @@ export function GameBoard({
   onMouseUp,
 }: GameBoardProps) {
   const [hoverTooltip, setHoverTooltip] = useState<BoardTooltip | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLElement>(null);
+  const draggingRef = useRef(isDragging);
+  const followingPlayerRef = useRef<number | null>(null);
+  const activePlayer = players.find(({ id }) => id === active);
+  const rightSide = activePlayer && (activePlayer.position >= 45 ||
+    (activePlayer.branchId ?? 0) >= 45 || (activePlayer.penaltyRouteId ?? 0) >= 3);
+  const focusCell = rightSide && activePlayer
+    ? (activePlayer.routePosition
+      ? routeCells.find(({ id }) => id === activePlayer.routePosition)
+      : boardCells.find(({ id }) => id === activePlayer.position))
+    : undefined;
+
+  useLayoutEffect(() => {
+    draggingRef.current = isDragging;
+  }, [isDragging]);
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const board = boardRef.current;
+    if (!viewport || !board || !focusCell) {
+      followingPlayerRef.current = null;
+      return;
+    }
+    function keepMarkerVisible() {
+      if (!viewport || !board || !focusCell || draggingRef.current) return;
+      const x = board.offsetWidth * focusCell.left / 100;
+      const margin = Math.min(64, viewport.clientWidth / 4);
+      const startFollowing = followingPlayerRef.current !== active;
+      followingPlayerRef.current = active;
+      if (startFollowing || x < viewport.scrollLeft + margin || x > viewport.scrollLeft + viewport.clientWidth - margin) {
+        viewport.scrollLeft = x - viewport.clientWidth / 2;
+      }
+    }
+    keepMarkerVisible();
+    const observer = new ResizeObserver(keepMarkerVisible);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [active, focusCell]);
 
   const getTrapTooltipBonuses = (cellKey: string): BoardTooltip['bonuses'] => boardTraps
     .filter((trap) => trap.cellKey === cellKey)
@@ -77,46 +123,64 @@ export function GameBoard({
       name: `${gameBonuses.find((bonus) => bonus.id === trap.effectId)?.title || trap.effectId}${trap.themeOverride ? `: ${trap.themeOverride}` : ''}`,
     }));
 
+  function getTooltipBonuses(cellKey: string, position: number, theme?: string, contentType: CellContentType = 'movie') {
+    const bonuses = getTrapTooltipBonuses(cellKey);
+    const flow = theme && getSpecialThemeFlow(theme);
+    if (theme && flow !== 'own-movie' && flow !== 'own-series' && flow !== 'first-place' &&
+      isLuckWheelCell(position, contentType)) {
+      bonuses.unshift({ icon: '🎡', name: 'Колесо с удачей' });
+    }
+    return bonuses;
+  }
+
+  function getCellTheme(cellKey: string, rulesKey: string, fallback?: string) {
+    const trap = boardTraps.find((item) => item.cellKey === cellKey && item.themeOverride);
+    if (trap?.themeOverride) {
+      const contentType = trap.effectId === 'manipulator' ? themeTypes.get(trap.themeOverride) : 'movie';
+      return { theme: trap.themeOverride, contentType };
+    }
+    return { theme: cellRules[rulesKey]?.theme ?? fallback, contentType: cellRules[rulesKey]?.contentType };
+  }
+
   const showCellTooltip = (cell: BoardCell) => {
-    const bonuses: BoardTooltip['bonuses'] = [];
-    if (cell.special) bonuses.push({ icon: '⭐', name: cell.special });
-    if (cell.auction) bonuses.push({ icon: '🎲', name: cell.auction });
+    const cellKey = `board:${cell.id}`;
+    const { theme, contentType } = getCellTheme(cellKey, String(cell.id), cell.theme);
+    const instructions: BoardTooltip['instructions'] = [];
+    const bonuses = getTooltipBonuses(cellKey, cell.id, cell.transition ? undefined : theme, contentType);
+    if (cell.special) bonuses.unshift({ icon: '⭐', name: cell.special });
     if (cell.transition) {
-      bonuses.push({ icon: '🔀', name: `Переход на клетку ${cell.transition}` });
+      instructions.push({ icon: '🔀', name: `Переход на клетку ${cell.transition}` });
     }
-    if (cell.trap?.length) {
-      cell.trap.forEach((trap) => bonuses.push({ icon: '⚠️', name: trap }));
-    }
-    bonuses.push(...getTrapTooltipBonuses(`board:${cell.id}`));
 
     setHoverTooltip({
       left: cell.left,
       top: cell.top,
       number: cell.id === 0 ? 'S' : String(cell.id),
-      theme: cellRules[String(cell.id)]?.theme || cell.theme || cell.name || 'Обычная клетка',
+      theme: theme || cell.name || 'Обычная клетка',
+      instructions,
       bonuses,
       players: players.filter((player) => player.position === cell.id),
     });
   };
 
   const showRouteTooltip = (cell: RouteCell) => {
+    const cellKey = `route:${cell.id}`;
+    const { theme, contentType } = getCellTheme(cellKey, cell.id, cell.theme);
+    const entry = branchConfigs.find(({ long, short }) => long.includes(cell.id) || short.includes(cell.id))?.entry ??
+      penaltyConfigs.find(({ route }) => route.includes(cell.id))?.entry;
     setHoverTooltip({
       left: cell.left,
       top: cell.top,
       number: cell.id.replace(/[^0-9]/g, '') || '↗',
       theme:
-        cellRules[cell.id]?.theme || cell.theme ||
+        theme ||
         (cell.route === 'long'
           ? 'Длинный маршрут'
           : cell.route === 'short'
             ? 'Короткий маршрут'
             : 'Штрафной маршрут'),
-      bonuses: [
-        ...(cell.auction ? [{ icon: '🎲', name: cell.auction }] : []),
-        ...(cell.exitRule ? [{ icon: '🚪', name: cell.exitRule }] : []),
-        ...(cell.trap ? [{ icon: '⚠️', name: cell.trap }] : []),
-        ...getTrapTooltipBonuses(`route:${cell.id}`),
-      ],
+      instructions: cell.exitRule ? [{ icon: '🚪', name: cell.exitRule }] : [],
+      bonuses: getTooltipBonuses(cellKey, entry ?? 0, theme, contentType),
       players: [],
     });
   };
@@ -125,13 +189,14 @@ export function GameBoard({
 
   return (
     <div
+      ref={viewportRef}
       className={`game-page ${isDragging ? 'is-dragging' : ''}`}
       onMouseDown={onMouseDown}
       onMouseMove={onMouseMove}
       onMouseUp={onMouseUp}
       onMouseLeave={onMouseUp}
     >
-      <main className={`board ${trapPlacementActive ? 'board--trap-placement' : ''}`}>
+      <main ref={boardRef} className={`board ${trapPlacementActive ? 'board--trap-placement' : ''}`}>
         <BoardUnderBackground />
         <div className="board-background" />
         <BoardArrows />
@@ -319,6 +384,12 @@ export function GameBoard({
               <div className="board-cell-tooltip__theme">
                 {hoverTooltip.theme}
               </div>
+              {hoverTooltip.instructions.map(({ icon, name }) => (
+                <div className="board-cell-tooltip__bonus" key={name}>
+                  <span>{icon}</span>
+                  <span>{name}</span>
+                </div>
+              ))}
               <hr className="board-cell-tooltip__divider" />
               <div className="board-cell-tooltip__bonuses">
                 {hoverTooltip.bonuses.length ? (

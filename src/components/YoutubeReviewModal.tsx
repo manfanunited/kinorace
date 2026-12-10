@@ -3,11 +3,13 @@ import { X } from 'lucide-react';
 
 type Props = {
   theme: string;
+  actionError?: string;
+  busy?: boolean;
   onClose: () => void;
   onSubmit: (links: string[], rating: number, review: string) => void;
 };
 
-export function YoutubeReviewModal({ theme, onClose, onSubmit }: Props) {
+export function YoutubeReviewModal({ theme, onClose, onSubmit, actionError, busy }: Props) {
   const [links, setLinks] = useState(['']);
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState<number | null>(null);
@@ -119,8 +121,8 @@ export function YoutubeReviewModal({ theme, onClose, onSubmit }: Props) {
               rows={5}
             />
           </label>
-          {error && <p className="film-review__error" role="alert">{error}</p>}
-          <button className="gold-primary-action" type="submit">Просмотрено</button>
+          {(error || actionError) && <p className="film-review__error" role="alert">{error || actionError}</p>}
+          <button className="gold-primary-action" type="submit" disabled={busy}>Просмотрено</button>
         </form>
       </section>
     </div>

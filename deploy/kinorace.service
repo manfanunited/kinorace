@@ -1,0 +1,25 @@
+[Unit]
+Description=Kinogonka API
+After=network.target
+
+[Service]
+Type=simple
+User=kinorace
+Group=kinorace
+WorkingDirectory=/opt/kinorace/current
+EnvironmentFile=/etc/kinorace/game.env
+Environment=NODE_ENV=production
+StateDirectory=kinorace
+StateDirectoryMode=0700
+UMask=0077
+ExecStartPre=/usr/bin/test -s /var/lib/kinorace/admin.hash
+ExecStart=/usr/bin/node /opt/kinorace/current/server/index.ts
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

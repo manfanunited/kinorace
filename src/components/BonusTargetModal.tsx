@@ -2,44 +2,53 @@ import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { Player, PlayerBonus } from '../game/model';
 import { canStealBonus } from '../game/bonuses';
+import type { CustomTitleType } from '../game/customWheelMovie';
 
 type Props = {
   owner: Player;
   bonus: PlayerBonus;
   players: Player[];
+  busy?: boolean;
+  actionError?: string;
+  chooseTitleType?: boolean;
   onCancel: () => void;
   onConfirm: (details: {
     targetPlayerId: number;
     values?: [number, number];
     customTitle?: string;
     customImdbUrl?: string;
+    customType?: CustomTitleType;
     targetBonusId?: string;
   }) => void;
 };
 
-export function BonusTargetModal({ owner, bonus, players, onCancel, onConfirm }: Props) {
+export function BonusTargetModal({ owner, bonus, players, busy, actionError, chooseTitleType, onCancel, onConfirm }: Props) {
   const [targetPlayerId, setTargetPlayerId] = useState<number | null>(null);
   const [firstValue, setFirstValue] = useState('1');
   const [secondValue, setSecondValue] = useState('6');
   const [customTitle, setCustomTitle] = useState('');
   const [customImdbUrl, setCustomImdbUrl] = useState('');
+  const [customType, setCustomType] = useState<CustomTitleType>('movie');
   const [targetBonusId, setTargetBonusId] = useState('');
   const [error, setError] = useState('');
   const targets = players.filter((player) => player.id !== owner.id);
-  const selectedTarget = targets.find((player) => player.id === targetPlayerId);
   const effectId = bonus.effectId;
   const eligibleTargets = targets.filter((player) => {
     const active = player.activeBonuses || [];
-    if (effectId === 'disorientation') return !active.some((item) => item.effectId === 'disorientation');
+    if (effectId === 'disorientation') return !active.some((item) =>
+      item.effectId === 'disorientation' && item.targetPlayerId === player.id,
+    );
     if (effectId === 'pickpocket') return active.some((item) => item.category === 'positive');
-    if (effectId === 'negativist') return active.filter((item) => item.effectId === 'negativist').length < 2;
+    if (effectId === 'negativist') return active.filter((item) => item.effectId === 'negativist' && item.targetPlayerId === player.id).length < 2;
     if (effectId === 'thief-not-steal') return active.some((item) => canStealBonus(owner, item));
     return true;
   });
+  const selectedTarget = eligibleTargets.find((player) => player.id === targetPlayerId);
   const selectedBonuses = (selectedTarget?.activeBonuses || []).filter((item) => canStealBonus(owner, item));
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
     if (!selectedTarget) {
       setError('Выбери игрока.');
       return;
@@ -59,7 +68,7 @@ export function BonusTargetModal({ owner, bonus, players, onCancel, onConfirm }:
     onConfirm({
       targetPlayerId: selectedTarget.id,
       ...(effectId === 'disorientation' ? { values: [Number(firstValue), Number(secondValue)] as [number, number] } : {}),
-      ...(effectId === 'green-elephant' ? { customTitle: customTitle.trim(), customImdbUrl: customImdbUrl.trim() || undefined } : {}),
+      ...(effectId === 'green-elephant' ? { customTitle: customTitle.trim(), customImdbUrl: customImdbUrl.trim() || undefined, customType } : {}),
       ...(effectId === 'thief-not-steal' ? { targetBonusId } : {}),
     });
   };
@@ -71,6 +80,7 @@ export function BonusTargetModal({ owner, bonus, players, onCancel, onConfirm }:
           className="film-review__close"
           type="button"
           aria-label="Закрыть выбор цели"
+          disabled={busy}
           onClick={onCancel}
         >
           <X size={20} />
@@ -78,12 +88,14 @@ export function BonusTargetModal({ owner, bonus, players, onCancel, onConfirm }:
         <div className="film-result__topline"><p>УСТАНОВКА ЛОВУШКИ</p></div>
         <h1>{bonus.title}</h1>
         <p>{bonus.description}</p>
+        <p>Ловушку можно применить в любой момент. Если закрыть это окно, она останется во вкладке «Действующие эффекты» твоего профиля.</p>
         <form className="film-review__form" onSubmit={submit}>
           <label className="film-review__review-field">
             <span>Выбери игрока</span>
             <select
               className="bonus-target__select"
-              value={targetPlayerId ?? ''}
+              value={selectedTarget?.id ?? ''}
+              disabled={busy || !eligibleTargets.length}
               onChange={(event) => { setTargetPlayerId(event.target.value ? Number(event.target.value) : null); setTargetBonusId(''); setError(''); }}
             >
               <option value="">Игрок…</option>
@@ -103,6 +115,13 @@ export function BonusTargetModal({ owner, bonus, players, onCancel, onConfirm }:
             </label>
           </div>}
           {effectId === 'green-elephant' && <>
+            {chooseTitleType && <label className="film-review__review-field">
+              <span>Тип тайтла</span>
+              <select className="bonus-target__select" value={customType} onChange={(event) => setCustomType(event.target.value as CustomTitleType)}>
+                <option value="movie">Фильм</option>
+                <option value="series">Сериал</option>
+              </select>
+            </label>}
             <label className="film-review__review-field">
               <span>Название тайтла</span>
               <input value={customTitle} onChange={(event) => setCustomTitle(event.target.value)} />
@@ -123,8 +142,9 @@ export function BonusTargetModal({ owner, bonus, players, onCancel, onConfirm }:
               {selectedBonuses.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
             </select>
           </label>}
-          {error && <p className="film-review__error" role="alert">{error}</p>}
-          <button className="gold-primary-action" type="submit">Подтвердить ловушку</button>
+          {!eligibleTargets.length && <p>Пока нет игроков, на которых можно применить ловушку.</p>}
+          {(error || actionError) && <p className="film-review__error" role="alert">{error || actionError}</p>}
+          <button className="gold-primary-action" type="submit" disabled={busy || !eligibleTargets.length}>Подтвердить ловушку</button>
         </form>
       </section>
     </div>

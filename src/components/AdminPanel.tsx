@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useState } from 'react';
 import {
   boardCells,
@@ -12,6 +12,8 @@ import {
   type Player,
 } from '../game/model';
 import { formatGameHistoryTime, type GameHistoryEntry } from '../game/history';
+import { PlayerCustomization } from './PlayerCustomization';
+import { playerIcons } from '../game/playerIcons';
 
 type AdminPanelProps = {
   admin: boolean;
@@ -41,26 +43,6 @@ type AdminPanelProps = {
   newGameDisabled: boolean;
 };
 
-const playerIcons = [
-  'wave.svg', 'wave.png', 'tree.svg', 'tree.png', 'teddy_bear.svg',
-  'tank.svg', 'tank.png', 'sword.svg', 'sword.png', 'stickman.svg',
-  'stickman.png', 'soccer_ball.svg', 'smartphone.svg', 'rubber_duck.svg',
-  'pendant.svg', 'music_note.svg', 'microphone.svg', 'headphones.svg',
-  'headphones.png', 'golf_club.svg', 'flower.svg', 'flower.png', 'fish.svg',
-  'fish.png', 'dog_face.svg', 'deer.svg', 'deer.png', 'computer.svg',
-  'clown.svg', 'clown.png', 'clapperboard.svg', 'chicken_leg.svg',
-  'cat_face.svg', 'cat.svg', 'cat.png', 'car.svg', 'car.png', 'candy.svg',
-  'candy.png', 'cactus.svg', 'cactus.png', 'phone.png', 'pc.png', 'nota.png',
-  'micro.png', 'kulon.png', 'golf.png', 'duck.png', 'dogface.png', 'clap.png',
-  'chicken.png', 'catface.png', 'bear.png', 'ball.png',
-];
-
-function getPlayerIconLabel(fileName: string) {
-  return fileName
-    .replace(/\.(svg|png)$/i, '')
-    .replace(/_/g, ' ');
-}
-
 export function AdminPanel({
   admin,
   setAdmin,
@@ -89,60 +71,27 @@ export function AdminPanel({
   newGameDisabled,
 }: AdminPanelProps) {
   const [customizationOpen, setCustomizationOpen] = useState(false);
-  const [customName, setCustomName] = useState('');
-  const [customColor, setCustomColor] = useState('#ff5d5d');
-  const [customIcon, setCustomIcon] = useState(playerIcons[0]);
-  const [iconDirection, setIconDirection] = useState<'left' | 'right'>('right');
-  const [customizationError, setCustomizationError] = useState('');
   const firstPlayer = players[0];
-  const hasUniqueName = customName.trim() && !players.some((player) =>
-    player.id !== firstPlayer?.id &&
-    player.name.trim().toLocaleLowerCase('ru') === customName.trim().toLocaleLowerCase('ru'),
-  );
-
+  const usedIcons = new Set(players.slice(1).map(({ icon }) =>
+    icon && !icon.includes('.') ? `${icon}.svg` : icon,
+  ));
+  const availableIcons = playerIcons.filter((icon) => !usedIcons.has(icon));
   const openFirstPlayerCustomization = () => {
+    if (firstPlayer) setCustomizationOpen(true);
+  };
+
+  function saveFirstPlayerCustomization(name: string, color: string, icon: string) {
     if (!firstPlayer) return;
-    setCustomName(firstPlayer.name);
-    setCustomColor(firstPlayer.color);
-    const savedIcon = firstPlayer.icon && playerIcons.includes(firstPlayer.icon)
-      ? firstPlayer.icon
-      : firstPlayer.icon
-        ? `${firstPlayer.icon}.svg`
-        : playerIcons[0];
-    setCustomIcon(savedIcon);
-    setCustomizationError('');
-    setCustomizationOpen(true);
-  };
-
-  const changeIcon = (direction: 'left' | 'right') => {
-    const currentIndex = playerIcons.indexOf(customIcon);
-    const offset = direction === 'right' ? 1 : -1;
-    const nextIndex = (currentIndex + offset + playerIcons.length) % playerIcons.length;
-    setIconDirection(direction);
-    setCustomIcon(playerIcons[nextIndex]);
-  };
-
-  const saveFirstPlayerCustomization = () => {
-    if (!firstPlayer || !hasUniqueName) {
-      setCustomizationError(customName.trim()
-        ? 'Это имя уже занято.'
-        : 'Введите имя или никнейм.');
-      return;
+    if (players.some((player) => player.id !== firstPlayer.id &&
+      player.name.trim().toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru'))) {
+      return 'Это имя уже занято.';
     }
-
-    const duplicateMarker = players.some((player) =>
-      player.id !== firstPlayer.id &&
-      player.icon === customIcon &&
-      player.color.toLocaleLowerCase() === customColor.toLocaleLowerCase(),
-    );
-    if (duplicateMarker) {
-      setCustomizationError('Эта комбинация цвета и иконки уже занята.');
-      return;
+    if (usedIcons.has(icon)) {
+      return 'Эту картинку уже выбрал другой игрок.';
     }
-
-    onCustomizeFirstPlayer(customName.trim(), customColor, customIcon);
+    onCustomizeFirstPlayer(name, color, icon);
     setCustomizationOpen(false);
-  };
+  }
 
   const getAdminPositionValue = (player: Player) =>
     player.routePosition
@@ -335,113 +284,13 @@ export function AdminPanel({
         </div>
       )}
       {admin && customizationOpen && firstPlayer && (
-        <div
-          className="first-player-customization-backdrop"
-          onMouseDown={() => setCustomizationOpen(false)}
-        >
-          <section
-            className="first-player-customization"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="first-player-customization-title"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <header className="first-player-customization__header">
-              <div>
-                <span>ПЕРВЫЙ ИГРОК · ДЕМО</span>
-                <h2 id="first-player-customization-title">Кастомизация</h2>
-              </div>
-              <button
-                className="first-player-customization__close"
-                type="button"
-                aria-label="Закрыть кастомизацию"
-                onClick={() => setCustomizationOpen(false)}
-              >
-                <X size={19} />
-              </button>
-            </header>
-
-            <label className="first-player-customization__name">
-              <span>1. Введи имя или никнейм</span>
-              <input
-                autoFocus
-                value={customName}
-                onChange={(event) => {
-                  setCustomName(event.target.value);
-                  setCustomizationError('');
-                }}
-                maxLength={24}
-                placeholder="Твоё имя"
-              />
-            </label>
-
-            <fieldset className="first-player-customization__color">
-              <legend>2. Выбери цвет маркера</legend>
-              <label>
-                <span>Цвет фишки</span>
-                <input
-                  aria-label="Цвет маркера"
-                  type="color"
-                  value={customColor}
-                  onChange={(event) => {
-                    setCustomColor(event.target.value);
-                    setCustomizationError('');
-                  }}
-                />
-              </label>
-            </fieldset>
-
-            <fieldset className="first-player-customization__icon-picker">
-              <legend>3. Выбери иконку маркера</legend>
-              <div className="first-player-customization__icon-carousel">
-                <button
-                  type="button"
-                  aria-label="Предыдущая иконка"
-                  onClick={() => changeIcon('left')}
-                >
-                  <ChevronLeft />
-                </button>
-                <div className="first-player-customization__preview">
-                  <svg viewBox="0 0 100 130" aria-hidden="true">
-                    <path
-                      d="M50 126 C43 113 12 75 7 53 C1 25 21 4 50 4 C79 4 99 25 93 53 C88 75 57 113 50 126 Z"
-                      style={{ fill: customColor }}
-                    />
-                  </svg>
-                  <img
-                    key={customIcon}
-                    className={`first-player-customization__preview-icon is-entering-from-${iconDirection}`}
-                    src={`/playerIcons/${customIcon}`}
-                    alt={getPlayerIconLabel(customIcon)}
-                  />
-                </div>
-                <button
-                  type="button"
-                  aria-label="Следующая иконка"
-                  onClick={() => changeIcon('right')}
-                >
-                  <ChevronRight />
-                </button>
-              </div>
-              <span className="first-player-customization__icon-name">
-                {getPlayerIconLabel(customIcon)} · {playerIcons.indexOf(customIcon) + 1} из {playerIcons.length}
-              </span>
-            </fieldset>
-
-            {customizationError && (
-              <p className="first-player-customization__error" role="alert">
-                {customizationError}
-              </p>
-            )}
-            <button
-              className="first-player-customization__save"
-              type="button"
-              onClick={saveFirstPlayerCustomization}
-            >
-              Сохранить изменения
-            </button>
-          </section>
-        </div>
+        <PlayerCustomization
+          player={firstPlayer}
+          availableIcons={availableIcons}
+          subtitle="ПЕРВЫЙ ИГРОК · ДЕМО"
+          onClose={() => setCustomizationOpen(false)}
+          onSave={saveFirstPlayerCustomization}
+        />
       )}
     </>
   );

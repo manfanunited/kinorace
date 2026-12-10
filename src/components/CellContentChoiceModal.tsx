@@ -2,10 +2,16 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { FilmRouletteRequest } from '../game/filmRoulette';
 import type { WatchedMovie } from '../game/model';
+import { EffectBadges, seriesDiscountTitle } from './EffectBadges';
 
 type Props = {
   request: FilmRouletteRequest;
   watchedSeries: WatchedMovie[];
+  busy?: boolean;
+  actionError?: string;
+  allowDirectLink?: boolean;
+  grantsExtraDie?: boolean;
+  forcedTitle?: string;
   onClose: () => void;
   onConfirm: (
     duration: 'short' | 'long' | 'four-hours',
@@ -14,8 +20,9 @@ type Props = {
   ) => void;
 };
 
-export function CellContentChoiceModal({ request, watchedSeries, onClose, onConfirm }: Props) {
+export function CellContentChoiceModal({ request, watchedSeries, busy, actionError, allowDirectLink = true, grantsExtraDie = true, forcedTitle, onClose, onConfirm }: Props) {
   const serialManiac = request.player.activeBonuses?.some((bonus) => bonus.effectId === 'serial-maniac') || false;
+  const hasSeriesDiscount = request.player.activeBonuses?.some(({ effectId, armed }) => effectId === 'two-for-one' && armed);
   const [duration, setDuration] = useState<'short' | 'long' | 'four-hours' | null>(
     request.contentType === 'series' && serialManiac ? 'long' : null,
   );
@@ -24,8 +31,8 @@ export function CellContentChoiceModal({ request, watchedSeries, onClose, onConf
   const isSeries = request.contentType === 'series';
   const isPenalty = request.isPenalty;
   const isFinalZone = request.isFinalZone;
-  const isOwnSeries = request.theme === 'Сериал на свое усмотрение' || request.theme === 'Мультсериал на свое усмотрение';
-  const selected = duration && (!isSeries || isPenalty || source);
+  const isOwnSeries = allowDirectLink && (request.theme === 'Сериал на свое усмотрение' || request.theme === 'Мультсериал на свое усмотрение');
+  const selected = duration && (!isSeries || isPenalty || forcedTitle || source);
 
   return (
     <div className="branch-choice-overlay">
@@ -40,7 +47,7 @@ export function CellContentChoiceModal({ request, watchedSeries, onClose, onConf
             <X size={20} />
           </button>
           <p>КЛЕТКА {request.cellLabel}</p>
-          <h2>{request.theme}</h2>
+          <h2>{forcedTitle ?? request.theme}</h2>
           <span>{isPenalty
             ? 'На штрафном круге пропуск просмотра недоступен'
             : isSeries
@@ -48,7 +55,7 @@ export function CellContentChoiceModal({ request, watchedSeries, onClose, onConf
             : 'На случай, если выпадет сериал, выберите продолжительность просмотра'}</span>
         </header>
       <section className="cell-choice__group">
-          <h3>{isPenalty ? 'Минимальная длительность просмотра' : 'Продолжительность просмотра'}</h3>
+          <h3>{isPenalty && !isFinalZone ? 'Минимальная длительность просмотра' : 'Продолжительность просмотра'}</h3>
           <div className="cell-choice__options">
             {isSeries && serialManiac ? <button
               className="branch-choice__option is-selected"
@@ -56,12 +63,12 @@ export function CellContentChoiceModal({ request, watchedSeries, onClose, onConf
               onClick={() => setDuration('long')}
             >
               <strong>Серийный маньяк: 240 минут</strong><span>После просмотра бросается только один кубик</span>
-            </button> : isPenalty ? <button
+            </button> : isPenalty && !isFinalZone ? <button
               className={`branch-choice__option ${duration ? 'is-selected' : ''}`}
               type="button"
               onClick={() => setDuration('short')}
             >
-              <strong>Фильм — 90+ минут · сериал — 120+ минут</strong>
+              <strong>{forcedTitle ? '120+ минут' : 'Фильм — 90+ минут · сериал — 120+ минут'}</strong>
           </button> : isFinalZone ? <button
             className={`branch-choice__option ${duration === 'four-hours' ? 'is-selected' : ''}`}
             type="button"
@@ -82,12 +89,16 @@ export function CellContentChoiceModal({ request, watchedSeries, onClose, onConf
                 onClick={() => setDuration('long')}
               >
                 <strong>Длинный просмотр</strong>
-                <span>240 минут · плюс один кубик к последующему броску</span>
+                <span>240 минут{grantsExtraDie ? ' · плюс один кубик к последующему броску' : ''}</span>
               </button>
             </>}
           </div>
         </section>
-        {isSeries && !isPenalty && <>
+        {hasSeriesDiscount && <EffectBadges
+          titles={[seriesDiscountTitle]}
+          details={!isSeries ? { [seriesDiscountTitle]: 'Сработает, если выпадет сериал.' } : undefined}
+        />}
+        {isSeries && !isPenalty && !forcedTitle && <>
           <div className="cell-choice__divider" />
           <section className="cell-choice__group">
             <h3>Какой тайтл?</h3>
@@ -107,7 +118,7 @@ export function CellContentChoiceModal({ request, watchedSeries, onClose, onConf
               >
                 <strong>Тайтл, который уже смотрел</strong>
                 <span>{watchedSeries.length
-                  ? 'Минус одно вращение колеса приколов'
+                  ? 'Колесо приколов только с негативными эффектами'
                   : 'В просмотренных сериалах пока пусто'}</span>
               </button>
             </div>
@@ -119,22 +130,33 @@ export function CellContentChoiceModal({ request, watchedSeries, onClose, onConf
           onClick={() => setChoosingWatched(true)}
         >Выбрать из просмотренного</button>}
         {choosingWatched && duration && <div className="cell-choice__watched-list">
-          <strong>Выбери просмотренный сериал</strong>
-          {watchedSeries.map((item) => <button
-            key={item.watchedAt + item.imdbId}
-            type="button"
-            onClick={() => duration && onConfirm(duration, 'watched', item)}
-          >
-            {item.title}{item.year ? ` (${item.year})` : ''}
-          </button>)}
+          <strong id="watched-series-title">Выбери просмотренный сериал</strong>
+          <div className="cell-choice__watched-items" role="group" aria-labelledby="watched-series-title">
+            {watchedSeries.map((item) => {
+              const label = `${item.title}${item.year ? ` (${item.year})` : ''}`;
+              return (
+                <button
+                  key={item.watchedAt + item.imdbId}
+                  type="button"
+                  title={label}
+                  disabled={busy}
+                  onClick={() => onConfirm(duration, 'watched', item)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
         </div>}
         {!choosingWatched && selected && (isPenalty || source !== 'watched') && <button
           className="gold-primary-action cell-choice__confirm"
           type="button"
-          onClick={() => onConfirm(duration!, isSeries && !isPenalty ? source! : 'new')}
+          disabled={busy}
+          onClick={() => onConfirm(duration!, source ?? 'new')}
         >
-          {isOwnSeries ? 'Вставить ссылку IMDb' : 'Вращайте барабан'}
+          {forcedTitle ? 'Продолжить' : isOwnSeries ? 'Вставить ссылку IMDb' : 'Вращайте барабан'}
         </button>}
+        {actionError && <p className="film-review__error" role="alert">{actionError}</p>}
       </section>
     </div>
   );

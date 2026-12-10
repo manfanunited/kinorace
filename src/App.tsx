@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './style.css';
 import {
-  Clapperboard,
   RotateCcw,
   Shield,
 } from 'lucide-react';
@@ -12,6 +11,7 @@ import {
   boardCells,
   routeCells,
   penaltyConfigs,
+  getRouteCellLabel,
   seedMovies,
   type Cell,
   type Movie,
@@ -23,9 +23,13 @@ import { AdminPanel } from './components/AdminPanel';
 import { BranchChoiceModal } from './components/BranchChoiceModal';
 import { CellContentChoiceModal } from './components/CellContentChoiceModal';
 import { YoutubeReviewModal } from './components/YoutubeReviewModal';
+import { WatchTitleIntro } from './components/WatchTitleIntro';
+import { viewingEffectTitles } from './components/EffectBadges';
 import { SpecialThemePromptModal } from './components/SpecialThemePromptModal';
 import { DiceTray } from './components/DiceTray';
 import { GameBoard } from './components/GameBoard';
+import { GameHeader } from './components/GameHeader';
+import { GameActionButton } from './components/GameActionButton';
 import { GameInfoModal } from './components/GameInfoModal';
 import { PlayerPage } from './components/PlayerPage';
 import { FilmRoulette } from './components/FilmRoulette';
@@ -33,15 +37,17 @@ import { FilmReviewModal } from './components/FilmReviewModal';
 import { BonusRoulette } from './components/BonusRoulette';
 import { SharedWatchInviteModal } from './components/SharedWatchInviteModal';
 import type { FilmRouletteRequest } from './game/filmRoulette';
+import { usesFinalZoneRules } from './game/filmRoulette';
 import { fetchWheelMovieMeta, formatMovieDuration, getRussianTitle, wheelMovies, wheelSeries, type WheelMovie } from './game/wheelMovies';
-import { canStealBonus, gameBonuses, type BonusRouletteRequest, type GameBonus } from './game/bonuses';
+import { canStealBonus, gameBonuses, getTriggeredDisorientation, type BonusRouletteRequest, type GameBonus } from './game/bonuses';
 import { EffectResultModal } from './components/EffectResultModal';
 import { BonusChallengeModal } from './components/BonusChallengeModal';
 import { BonusTargetModal } from './components/BonusTargetModal';
 import { TrapPlacementPanel } from './components/TrapPlacementPanel';
-import { getGmtPlus5DayKey, getGmtPlus5HoldOnWindow, initialGameEffectState } from './game/effectState';
+import { conflictsWithBoardTrap, getGmtPlus5DayKey, getGmtPlus5HoldOnWindow, initialGameEffectState } from './game/effectState';
 import type { BoardTrap } from './game/effectState';
 import { cellRules } from './game/cellRules';
+import { getSpecialThemeFlow } from './game/specialThemes';
 import { appendGameHistory, type GameHistoryEntry } from './game/history';
 import { usePlayerMovement } from './game/usePlayerMovement';
 import { useAdminActions } from './hooks/useAdminActions';
@@ -51,18 +57,6 @@ import { useLocalStorageState } from './hooks/useLocalStorageState';
 import { useMapDrag } from './hooks/useMapDrag';
 import { getPlayerRank } from './game/playerProgress';
 
-const LETTER_THEME = 'На одну букву: фильмы, сериалы, мультфильмы и мультсериалы (не аниме), начинающиеся на букву, которую выберет игрок';
-const FIRST_PLACE_THEME = 'Первый просмотренный тайтл игрока на первом месте (если ты первый, то второго места)';
-const OWN_MOVIE_THEMES = ['Фильм на свое усмотрение', 'Мультфильм на свое усмотрение'];
-const OWN_SERIES_THEMES = ['Сериал на свое усмотрение', 'Мультсериал на свое усмотрение'];
-
-function getSpecialThemeFlow(theme: string): FilmRouletteRequest['specialThemeFlow'] {
-  if (theme === LETTER_THEME) return 'letter';
-  if (theme === FIRST_PLACE_THEME) return 'first-place';
-  if (OWN_MOVIE_THEMES.includes(theme)) return 'own-movie';
-  if (OWN_SERIES_THEMES.includes(theme)) return 'own-series';
-  return undefined;
-}
 
 function getContentType(imdbId: string, explicitType?: 'movie' | 'series') {
   if (wheelSeries.some((series) => series.imdbId === imdbId)) return 'series';
@@ -98,8 +92,10 @@ type SharedWatchSession = {
   declinedPlayerIds: number[];
   diceCountByPlayer: Record<number, 1 | 2>;
   seriesDiceCount: 1 | 2;
+  seriesMinutes?: 120 | 240;
   movie?: WheelMovie;
   bonusQueue: number[];
+  repeatSeriesPlayerIds?: number[];
 };
 
 type SharedWatchInvite = {
@@ -197,6 +193,12 @@ function getPlayerRollEffects(player: Player, kinoVid26X: number, diceCount: num
       ...(!isHardPath && appliedModifiers.length ? accountingBonuses.map(({ title }) => title) : []),
     ])].filter(Boolean).join('», «'),
     sides,
+    consumedEffects: [
+      ...consumedBonuses.map(({ title }) => title),
+      ...(!isReverseMove && player.nextRollBraked ? ['Тормоз'] : []),
+      ...(!isReverseMove && player.nextRollModifier ? ['Совместный просмотр'] : []),
+      ...(!isReverseMove ? player.nextRollModifierLabels || [] : []),
+    ],
     consumedBonuses: [...new Map(consumedBonuses.map((bonus) => [bonus.id, bonus])).values()],
     appliedModifiers,
     hasAccountingMixup,
@@ -275,11 +277,13 @@ export default function App() {
     movie: WheelMovie;
     contentType?: 'movie' | 'series';
     diceCountAfter?: 1 | 2;
+    seriesMinutes?: 120 | 240;
     isPenalty?: boolean;
     isFinalZone?: boolean;
     repeatSeries?: boolean;
     seriesForcedLong?: boolean;
     needsWatchIntro?: boolean;
+    ownTitle?: boolean;
     excludedMovieIds?: string[];
   } | null>('kinogonka_pending_movie', null);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -304,6 +308,7 @@ export default function App() {
   const [effectResult, setEffectResult] = useState<{
     title: string;
     message: string;
+    d8?: { value: number | null; onRoll: () => void };
     onContinue?: () => void;
   } | null>(null);
   const [targetBonusRequest, setTargetBonusRequest] = useState<{ ownerPlayerId: number; bonus: PlayerBonus } | null>(null);
@@ -436,6 +441,7 @@ export default function App() {
     diceSides,
     diceModifier,
     diceModifierLabel,
+    diceConsumedEffects,
     diceTotal,
     resetDiceRoll,
     clearPendingDiceRoll,
@@ -452,23 +458,34 @@ export default function App() {
     : activePlayer?.nextRollDiceCount || 1;
   const activeFilmRoulette = filmRoulette?.player.id === active ? filmRoulette : null;
   const activePendingMovie = pendingMovie?.playerId === active ? pendingMovie : null;
+  const pendingMovieEffects = activePendingMovie ? viewingEffectTitles(
+    getContentType(activePendingMovie.movie.imdbId, activePendingMovie.contentType || activePendingMovie.movie.contentType),
+    activePlayer?.activeBonuses,
+  ) : [];
+  const pendingSeriesMinutes = pendingMovieEffects.includes('Серийный маньяк') ||
+    activePendingMovie?.seriesForcedLong || activePendingMovie?.isFinalZone
+    ? 240 : activePendingMovie?.seriesMinutes ?? (activePendingMovie?.diceCountAfter === 2 ? 240 : 120);
   const activeYoutubeRequest = youtubeRequest?.player.id === active ? youtubeRequest : null;
   const activeCellChoiceRequest = cellChoiceRequest?.player.id === active ? cellChoiceRequest : null;
   const activeBonusRoulette = bonusRoulette?.playerId === active ? bonusRoulette : null;
   const activeBonusChallenge = bonusChallenge?.playerId === active ? bonusChallenge : null;
-  const activeHoldOn = activePlayer?.activeBonuses?.find((bonus) => bonus.effectId === 'hold-on');
-  const holdOnWindow = activeHoldOn ? getGmtPlus5HoldOnWindow(activeHoldOn.receivedAt) : null;
+  const holdOnWindows = (activePlayer?.activeBonuses ?? [])
+    .filter(({ effectId }) => effectId === 'hold-on')
+    .map(({ receivedAt }) => getGmtPlus5HoldOnWindow(receivedAt));
   const [clockNow, setClockNow] = useState(Date.now());
-  const holdOnBlocksRoll = Boolean(holdOnWindow && clockNow >= holdOnWindow.startsAt && clockNow < holdOnWindow.endsAt);
+  const holdOnActiveAt = (time: number) => holdOnWindows.some(({ startsAt, endsAt }) => startsAt <= time && time < endsAt);
+  const holdOnBlocksRoll = holdOnActiveAt(clockNow);
   const hasCinephileToday = Boolean(activePlayer?.appliedBonuses?.some((bonus) =>
     bonus.effectId === 'cinephile' && getGmtPlus5DayKey(new Date(bonus.receivedAt)) === getGmtPlus5DayKey(new Date(clockNow)),
   ));
+  const hasTimedEffect = hasCinephileToday ||
+    players.some((player) => player.activeBonuses?.some((bonus) => bonus.effectId === 'hold-on'));
 
   useEffect(() => {
-    if (!players.some((player) => player.activeBonuses?.some((bonus) => bonus.effectId === 'hold-on'))) return;
+    if (!hasTimedEffect) return;
     const timer = window.setInterval(() => setClockNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
-  }, [players.some((player) => player.activeBonuses?.some((bonus) => bonus.effectId === 'hold-on'))]);
+  }, [hasTimedEffect]);
 
   useEffect(() => {
     const expired = players.flatMap((player) => (player.activeBonuses || [])
@@ -681,6 +698,7 @@ export default function App() {
         declinedPlayerIds: [],
         diceCountByPlayer: {},
         seriesDiceCount: currentFilmRequest?.seriesDiceCount || currentPendingMovie?.diceCountAfter || 1,
+        seriesMinutes: currentFilmRequest?.seriesMinutes ?? currentPendingMovie?.seriesMinutes,
         movie: currentFilmRequest?.selectedMovie || currentPendingMovie?.movie,
         bonusQueue: [],
       });
@@ -693,17 +711,17 @@ export default function App() {
     if (cellChoiceRequest?.player.id === hostPlayerId) setCellChoiceOpen(true);
   };
 
-  const createBonusRouletteRequest = (playerId: number): BonusRouletteRequest => {
+  const createBonusRouletteRequest = (playerId: number, repeatSeries = false): BonusRouletteRequest => {
     const player = players.find((item) => item.id === playerId);
     const dayKey = getGmtPlus5DayKey();
     const alreadyReceivedCinephile = player?.appliedBonuses?.some((bonus) =>
       bonus.effectId === 'cinephile' && getGmtPlus5DayKey(new Date(bonus.receivedAt)) === dayKey,
     );
-    const negativeOnly = Boolean(player?.activeBonuses?.some((bonus) => bonus.effectId === 'negativist'));
+    const negativeOnly = !repeatSeries && Boolean(player?.activeBonuses?.some((bonus) => bonus.effectId === 'negativist'));
     const sectors = gameBonuses.filter((bonus) =>
-      !(player && !player.routePosition && player.position >= 81 && ['quick-step', 'sprint'].includes(bonus.id)) &&
+      !(player && usesFinalZoneRules(player) && ['quick-step', 'sprint'].includes(bonus.id)) &&
       !(bonus.id === 'cinephile' && alreadyReceivedCinephile) &&
-      (!negativeOnly || bonus.category === 'negative'),
+      (!(repeatSeries || negativeOnly) || bonus.category === 'negative'),
     );
     return { playerId, sectors, negativeOnly };
   };
@@ -725,8 +743,9 @@ export default function App() {
           : undefined,
         seriesForcedLong: getContentType(session.movie.imdbId, session.movie.contentType) === 'series'
           && Boolean(nextPlayer.activeBonuses?.some((bonus) => bonus.effectId === 'serial-maniac')),
+        seriesMinutes: session.seriesMinutes ?? (session.seriesDiceCount === 2 ? 240 : 120),
         isPenalty: Boolean(nextPlayer.penaltyRouteId && nextPlayer.routePosition),
-        isFinalZone: !nextPlayer.routePosition && nextPlayer.position >= 81 && nextPlayer.position <= 100,
+        isFinalZone: usesFinalZoneRules(nextPlayer),
       });
       setActive(nextPlayerId);
       setReviewOpen(true);
@@ -755,7 +774,7 @@ export default function App() {
     ));
     const [firstBonusPlayerId, ...remainingBonusPlayerIds] = completedPlayerIds;
     setSharedWatch({ ...session, bonusQueue: remainingBonusPlayerIds });
-    setBonusRoulette(createBonusRouletteRequest(firstBonusPlayerId));
+    setBonusRoulette(createBonusRouletteRequest(firstBonusPlayerId, session.repeatSeriesPlayerIds?.includes(firstBonusPlayerId)));
     setBonusRouletteOpen(true);
     setActive(firstBonusPlayerId);
   };
@@ -789,16 +808,28 @@ export default function App() {
         if (consumedTrap) appendGameHistory(setHistory, `${player.name} активировал магнит игрока ${players.find((item) => item.id === consumedTrap.ownerPlayerId)?.name || 'неизвестного игрока'}; ловушка исчезла`);
       }
       if (kinoVidRollPlayerId === player.id) {
-        const result = Math.floor(Math.random() * 8) + 1;
-        const previousX = gameEffectState.kinoVid26X;
-        const nextX = result <= 5 ? previousX + 1 : Math.max(0, previousX - 1);
-        setGameEffectState((current) => ({ ...current, kinoVid26X: result <= 5 ? current.kinoVid26X + 1 : Math.max(0, current.kinoVid26X - 1) }));
-        appendGameHistory(setHistory, `KinoVid-26 сработал после завершения движения ${player.name}: на D8 выпало ${result}, X изменился с ${previousX} на ${nextX}`);
-        setKinoVidRollPlayerId(null);
         await new Promise<void>((resolve) => {
+          let rolled = false;
+          function rollD8() {
+            if (rolled) return;
+            rolled = true;
+            const result = Math.floor(Math.random() * 8) + 1;
+            const previousX = gameEffectState.kinoVid26X;
+            const nextX = Math.max(0, previousX + (result <= 5 ? 1 : -1));
+            setGameEffectState((current) => ({ ...current, kinoVid26X: nextX }));
+            appendGameHistory(setHistory, `KinoVid-26 сработал после завершения движения ${player.name}: на D8 выпало ${result}, X изменился с ${previousX} на ${nextX}`);
+            setKinoVidRollPlayerId(null);
+            setEffectResult({
+              title: 'KinoVid-26',
+              message: `На D8 выпало ${result}. Значение X изменилось с ${previousX} на ${nextX}.`,
+              d8: { value: result, onRoll: rollD8 },
+              onContinue: resolve,
+            });
+          }
           setEffectResult({
             title: 'KinoVid-26',
-            message: `На D8 выпало ${result}. Значение X изменилось с ${previousX} на ${nextX}.`,
+            message: 'Нажми на D8, чтобы определить новое значение X.',
+            d8: { value: null, onRoll: rollD8 },
             onContinue: resolve,
           });
         });
@@ -811,6 +842,7 @@ export default function App() {
         const owner = players.find((item) => item.id === slime.ownerPlayerId);
         const penalty: PlayerBonus = {
           id: `sticky-slime-penalty-${player.id}-${Date.now()}`, effectId: 'sticky-slime-penalty',
+          source: 'cell-trap',
           category: 'negative', number: 0, title: 'Липкая жижа', description: '−1 к следующему броску',
           timing: 'automatic', receivedAt: new Date().toISOString(), ownerPlayerId: slime.ownerPlayerId,
         };
@@ -886,17 +918,19 @@ export default function App() {
     );
     const waitingBonus = waitingPlayer?.activeBonuses?.find((bonus) => bonus.effectId === 'forgot-something');
     if (!waitingPlayer || !waitingBonus) return;
+    const destination = getPositionThreeCellsBack(waitingPlayer);
     setPlayers((current) => current.map((player) =>
       player.id === waitingPlayer.id && player.activeBonuses?.some((bonus) => bonus.id === waitingBonus.id)
         ? {
             ...player,
-            ...getPositionThreeCellsBack(player),
+            ...destination,
             activeBonuses: player.activeBonuses.filter((bonus) => bonus.id !== waitingBonus.id),
             appliedBonuses: [...(player.appliedBonuses || []), waitingBonus],
           }
         : player,
     ));
-    appendGameHistory(setHistory, `${waitingPlayer.name}: «${waitingBonus.title}» сработал после восстановления сохранения — игрок переместился на три клетки назад без просмотра на новой клетке`);
+    const label = destination.routePosition ? getRouteCellLabel(destination.routePosition) : destination.position;
+    appendGameHistory(setHistory, `${waitingPlayer.name}: «${waitingBonus.title}» сработал после восстановления сохранения. Остановка: ${label}. Просмотр не назначен.`);
   }, [isMoving, diceOpen, skipContext, filmRoulette, cellChoiceRequest, specialThemePrompt, pendingMovie, youtubeRequest, bonusRoulette, bonusChallenge, queuedCellRequests, players, setPlayers, setHistory]);
 
   const playerPage = tab.startsWith('player/')
@@ -921,6 +955,9 @@ export default function App() {
   const branchChoiceToOpen = branchChoice || (!isMoving && playerAwaitingBranch
     ? { playerId: playerAwaitingBranch.id, branchId: playerAwaitingBranch.position }
     : null);
+  const rollAction = !activeBonusChallenge && !activeBonusRoulette &&
+    (skipContext?.playerId === active || (!branchChoiceToOpen &&
+      !activePendingMovie && !activeYoutubeRequest && !activeCellChoiceRequest && !activeFilmRoulette));
 
   const submitMovieReview = (
     rating: number,
@@ -978,6 +1015,7 @@ export default function App() {
       ? {
           ...item,
           nextRollDiceCount: diceCountAfter,
+          nextRollBraked: Boolean(brake),
           activeBonuses: (item.activeBonuses || []).filter((bonus) => !seriesEffects.some((used) => used.id === bonus.id) && bonus.id !== brake?.id && bonus.id !== voiceRandomizer?.id && bonus.id !== cantRefuse?.id),
           appliedBonuses: [...(item.appliedBonuses || []), ...seriesEffects, ...(brake ? [brake] : []), ...(voiceRandomizer ? [voiceRandomizer] : []), ...(cantRefuse ? [cantRefuse] : [])],
         }
@@ -995,6 +1033,9 @@ export default function App() {
           ? sharedWatch.reviewOrder
           : sharedWatch.participantIds,
         reviewedPlayerIds: [...new Set([...sharedWatch.reviewedPlayerIds, player.id])],
+        repeatSeriesPlayerIds: pendingMovie.repeatSeries
+          ? [...(sharedWatch.repeatSeriesPlayerIds || []), player.id]
+          : sharedWatch.repeatSeriesPlayerIds,
         diceCountByPlayer: {
           ...sharedWatch.diceCountByPlayer,
           [player.id]: diceCountAfter,
@@ -1004,12 +1045,8 @@ export default function App() {
       advanceSharedWatch(updatedSession);
       return;
     }
-    if (!pendingMovie.repeatSeries) {
-      setBonusRoulette(createBonusRouletteRequest(player.id));
-      setBonusRouletteOpen(true);
-    } else {
-      resumeNextCellRequest();
-    }
+    setBonusRoulette(createBonusRouletteRequest(player.id, pendingMovie.repeatSeries));
+    setBonusRouletteOpen(true);
   };
 
   const startSkipMove = (
@@ -1054,6 +1091,8 @@ export default function App() {
     if (!cellChoiceRequest) return;
     const player = cellChoiceRequest.player;
     const serialManiac = player.activeBonuses?.find((bonus) => bonus.effectId === 'serial-maniac');
+    const seriesMinutes = serialManiac || cellChoiceRequest.isFinalZone ||
+      (!cellChoiceRequest.isPenalty && duration !== 'short') ? 240 : 120;
     const plannedDiceCount = cellChoiceRequest.isFinalZone || cellChoiceRequest.isPenalty
       ? 1
       : serialManiac
@@ -1081,6 +1120,7 @@ export default function App() {
               movie: watchedMovie,
               reviewOrder: current.participantIds,
               seriesDiceCount: plannedDiceCount,
+              seriesMinutes,
             }
           : current,
         );
@@ -1090,6 +1130,7 @@ export default function App() {
         movie: watchedMovie,
         contentType: 'series',
         diceCountAfter: plannedDiceCount,
+        seriesMinutes,
         seriesForcedLong: Boolean(serialManiac),
         repeatSeries: true,
         isPenalty: cellChoiceRequest.isPenalty,
@@ -1103,6 +1144,7 @@ export default function App() {
         ...cellChoiceRequest,
         specialThemeFlow: 'own-series',
         seriesDiceCount: plannedDiceCount,
+        seriesMinutes,
       });
       return;
     }
@@ -1114,6 +1156,7 @@ export default function App() {
           ? 'movie'
           : 'series',
       seriesDiceCount: plannedDiceCount,
+      seriesMinutes,
       isPenalty: cellChoiceRequest.isPenalty,
       isFinalZone: cellChoiceRequest.isFinalZone,
     }));
@@ -1170,9 +1213,11 @@ export default function App() {
           ? specialThemePrompt.seriesDiceCount
           : undefined,
       seriesForcedLong: contentType === 'series' && Boolean(specialThemePrompt.player.activeBonuses?.some((bonus) => bonus.effectId === 'serial-maniac')),
+      seriesMinutes: specialThemePrompt.seriesMinutes,
       isPenalty: specialThemePrompt.isPenalty,
       isFinalZone: specialThemePrompt.isFinalZone,
       needsWatchIntro: true,
+      ownTitle: true,
     });
     setReviewOpen(false);
     setSpecialThemePrompt(null);
@@ -1224,6 +1269,7 @@ export default function App() {
       ...bonus,
       id: `${bonus.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       effectId: bonus.id,
+      source: 'wheel',
       receivedAt: new Date().toISOString(),
     };
 
@@ -1284,6 +1330,7 @@ export default function App() {
       appendGameHistory(setHistory, `${player.name} получил SputnikVV: KinoVid-26 уменьшен с ${gameEffectState.kinoVid26X} до ${nextX}`);
       window.alert(`KinoVid-26 почти излечили, теперь его значение ${nextX}`);
     } else if (bonus.id === 'cinephile') {
+      setClockNow(Date.now());
       setPlayers((current) => current.map((item) => item.id === player.id
         ? { ...item, appliedBonuses: [...(item.appliedBonuses || []), awardedBonus] }
         : item,
@@ -1348,7 +1395,8 @@ export default function App() {
         ? { ...item, ...position, appliedBonuses: [...(item.appliedBonuses || []), awardedBonus] }
         : item,
       ));
-      appendGameHistory(setHistory, `${player.name}: «${bonus.title}» сработал после колеса приколов — игрок переместился на три клетки назад без просмотра на новой клетке`);
+      const label = position.routePosition ? getRouteCellLabel(position.routePosition) : position.position;
+      appendGameHistory(setHistory, `${player.name}: «${bonus.title}» сработал после колеса приколов. Остановка: ${label}. Просмотр не назначен.`);
     } else if (['word-eater', 'kino-encyclopedia', 'adults-section', 'doesnt-add-up'].includes(bonus.id)) {
       setPlayers((current) => current.map((item) => item.id === player.id
         ? { ...item, activeBonuses: [...(item.activeBonuses || []), awardedBonus] }
@@ -1373,7 +1421,7 @@ export default function App() {
       const [nextPlayerId, ...remainingBonusPlayerIds] = sharedWatch.bonusQueue;
       if (nextPlayerId !== undefined) {
         setSharedWatch({ ...sharedWatch, bonusQueue: remainingBonusPlayerIds });
-        setBonusRoulette(createBonusRouletteRequest(nextPlayerId));
+        setBonusRoulette(createBonusRouletteRequest(nextPlayerId, sharedWatch.repeatSeriesPlayerIds?.includes(nextPlayerId)));
         setBonusRouletteOpen(true);
         setActive(nextPlayerId);
       } else {
@@ -1499,7 +1547,7 @@ export default function App() {
             ...item,
             activeBonuses: [
               ...(item.activeBonuses || []).filter((bonus) => bonus.id !== trap.id),
-              ...(!insurance ? [{ ...stolenBonus, id: `${stolenBonus.id}-stolen-${Date.now()}`, receivedAt: new Date().toISOString() }] : []),
+              ...(!insurance ? [{ ...stolenBonus, source: 'transfer' as const, id: `${stolenBonus.id}-stolen-${Date.now()}`, receivedAt: new Date().toISOString() }] : []),
             ],
             appliedBonuses: [...(item.appliedBonuses || []), trap],
           };
@@ -1528,6 +1576,7 @@ export default function App() {
       ...trap,
       id: `${trap.effectId}-target-${target.id}-${Date.now()}`,
       effectId: trap.effectId,
+      source: 'player',
       ownerPlayerId: owner.id,
       targetPlayerId: target.id,
       triggerValues: details.values,
@@ -1547,6 +1596,9 @@ export default function App() {
       return item;
     }));
     appendGameHistory(setHistory, `${owner.name} установил ловушку «${trap.title}» на ${target.name}${details.values ? `: значения кубика ${details.values.join(' и ')}` : ''}${details.customTitle ? `: тайтл «${details.customTitle}»` : ''}`);
+    if (details.values) {
+      appendGameHistory(setHistory, `${target.name}: установлена «${trap.title}» от игрока ${owner.name}. Выбраны значения: ${details.values.join(' и ')}.`);
+    }
     setTargetBonusRequest(null);
   };
 
@@ -1555,6 +1607,12 @@ export default function App() {
     const owner = players.find((player) => player.id === trapPlacement.ownerPlayerId);
     if (!owner) return;
     const effectId = trapPlacement.bonus.effectId as BoardTrap['effectId'];
+    if (gameEffectState.boardTraps.some((trap) =>
+      trapPlacement.selectedCells.includes(trap.cellKey) && conflictsWithBoardTrap(effectId, trap.effectId),
+    )) {
+      setTrapPlacement({ ...trapPlacement, error: 'На выбранной клетке уже есть несовместимая ловушка.' });
+      return;
+    }
     const now = new Date().toISOString();
     let themeOverride = trapPlacement.selectedTheme;
     if (effectId === 'author-recommendation') themeOverride = 'Фильмы с оценкой ниже 5 по IMDB';
@@ -1614,6 +1672,7 @@ export default function App() {
       completedPenaltyRoutes: [],
       watchedMovies: [],
       nextRollDiceCount: undefined,
+      nextRollBraked: undefined,
       nextRollModifier: undefined,
       nextRollModifiers: undefined,
       nextRollModifierLabels: undefined,
@@ -1655,38 +1714,7 @@ export default function App() {
 
   return (
     <div className={`app ${tab ? 'app--interior' : ''}`}>
-      <header className="topbar kinogonka-header">
-        <nav className="kinogonka-nav" aria-label="Главная навигация">
-          <button
-            className={`header-nav-button ${tab === 'effects' ? 'is-active' : ''}`}
-            onClick={() => openSection('effects')}
-          >
-            Эффекты
-          </button>
-          <button
-            className={`header-nav-button ${tab === 'rules' ? 'is-active' : ''}`}
-            onClick={() => openSection('rules')}
-          >
-            Правила
-          </button>
-        </nav>
-        <button
-          className="kinogonka-title"
-          onClick={() => openSection('')}
-          aria-label="На главную"
-        >
-          <Clapperboard size={30} strokeWidth={2.4} />
-          <span>Киногонка</span>
-        </button>
-        <nav className="kinogonka-nav kinogonka-nav--right" aria-label="Разделы игры">
-          <button
-            className={`header-nav-button ${tab === 'statistics' ? 'is-active' : ''}`}
-            onClick={() => openSection('statistics')}
-          >
-            Статистика
-          </button>
-        </nav>
-      </header>
+      <GameHeader tab={tab} openSection={openSection} />
       <GameBoard
         players={players}
         boardTraps={gameEffectState.boardTraps}
@@ -1706,7 +1734,9 @@ export default function App() {
         onTrapCellSelect={(cellKey) => {
           setTrapPlacement((current) => {
             if (!current) return current;
-            const existing = gameEffectState.boardTraps.some((trap) => trap.cellKey === cellKey && trap.effectId === current.bonus.effectId);
+            const existing = gameEffectState.boardTraps.some((trap) =>
+              trap.cellKey === cellKey && conflictsWithBoardTrap(current.bonus.effectId, trap.effectId),
+            );
             const occupants = players.some((player) => (player.routePosition ? `route:${player.routePosition}` : `board:${player.position}`) === cellKey);
             if (existing || occupants) return { ...current, error: 'Эту клетку нельзя выбрать: на ней уже есть ловушка или игрок.' };
             const id = cellKey.startsWith('board:') ? Number(cellKey.replace('board:', '')) : undefined;
@@ -1752,8 +1782,12 @@ export default function App() {
           onClose={() => openSection('')}
         />
       )}
-      <button
-        className="roll-dice-trigger gold-primary-action"
+      <GameActionButton
+        showHoldOn={holdOnBlocksRoll && rollAction && !isMoving}
+        showCinephile={hasCinephileToday && !isMoving && !holdOnBlocksRoll && !branchChoiceToOpen &&
+          !activeBonusChallenge && !activeBonusRoulette && skipContext?.playerId !== active &&
+          !activePendingMovie && !activeYoutubeRequest && !activeCellChoiceRequest && !activeFilmRoulette}
+        icon={activeBonusChallenge || activeBonusRoulette ? '🎉' : activePendingMovie || activeFilmRoulette || activeYoutubeRequest || activeCellChoiceRequest ? '🎬' : '🎲'}
         onClick={() => {
           if (activeBonusChallenge) setBonusChallengeOpen(true);
           else if (activeBonusRoulette) setBonusRouletteOpen(true);
@@ -1769,15 +1803,12 @@ export default function App() {
             const diceCountForRoll = activeDiceCount;
             const rollEffects = activePlayer
               ? getPlayerRollEffects(activePlayer, gameEffectState.kinoVid26X, diceCountForRoll, false)
-              : { modifier: 0, sides: Array.from({ length: diceCountForRoll }, () => 6) };
-            openDiceTray(isMoving, diceCountForRoll, rollEffects.modifier, rollEffects.sides);
+              : { modifier: 0, sides: Array.from({ length: diceCountForRoll }, () => 6), consumedEffects: [] };
+            openDiceTray(isMoving, diceCountForRoll, rollEffects.modifier, rollEffects.sides, rollEffects.consumedEffects);
           }
         }}
-        disabled={isMoving || diceOpen || filmRouletteOpen || reviewOpen || cellChoiceOpen || youtubeReviewOpen || bonusRouletteOpen || Boolean(specialThemePrompt) || Boolean(activePendingMovie?.needsWatchIntro) || (holdOnBlocksRoll && !activeBonusChallenge)}
+        disabled={isMoving || diceOpen || filmRouletteOpen || reviewOpen || cellChoiceOpen || youtubeReviewOpen || bonusRouletteOpen || Boolean(specialThemePrompt) || Boolean(activePendingMovie?.needsWatchIntro) || (holdOnBlocksRoll && rollAction)}
       >
-        <span className="roll-dice-trigger__icon">
-          {activeBonusChallenge || activeBonusRoulette ? '🎉' : activePendingMovie || activeFilmRoulette || activeYoutubeRequest || activeCellChoiceRequest ? '🎬' : '🎲'}
-        </span>
         {activeBonusChallenge
           ? 'Бонус ждёт'
           : activeBonusRoulette
@@ -1796,17 +1827,13 @@ export default function App() {
                 : 'Выбрать тайтл'
               : branchChoiceToOpen
                 ? 'Выбрать путь'
-                : holdOnBlocksRoll
-                  ? 'Нельзя смотреть до 18:00'
-                  : hasCinephileToday
-                    ? 'У вас 3 просмотра на сегодня'
                 : isMoving
-                  ? 'Игрок делает ход…'
-                  : 'Бросить кубик'}
-      </button>
+                    ? 'Игрок делает ход…'
+                    : 'Бросить кубик'}
+      </GameActionButton>
 
       <DiceTray
-        isOpen={diceOpen}
+        isOpen={diceOpen && (!holdOnBlocksRoll || diceRolling || diceReady)}
         isClosing={diceClosing}
         isRolling={diceRolling}
         isReady={diceReady}
@@ -1815,21 +1842,32 @@ export default function App() {
         total={diceTotal}
         modifier={diceModifier}
         modifierLabel={diceModifierLabel}
+        consumedEffects={[
+          ...diceConsumedEffects,
+          ...(diceReady && !skipContext && activePlayer
+            ? [getTriggeredDisorientation(activePlayer, diceValues)?.title].filter((title): title is string => Boolean(title))
+            : []),
+        ]}
         sides={diceSides}
         isReverseMove={Boolean(skipContext)}
+        disorientationValues={!skipContext ? activePlayer?.activeBonuses?.find(({ effectId, targetPlayerId }) =>
+          effectId === 'disorientation' && targetPlayerId === activePlayer.id,
+        )?.triggerValues : undefined}
         onClose={() => setDiceOpen(false)}
         onRoll={() => {
+          if (holdOnActiveAt(Date.now())) return;
           const diceCountForRoll = skipContext ? 1 : activeDiceCount;
           const rollEffects = activePlayer
             ? getPlayerRollEffects(activePlayer, gameEffectState.kinoVid26X, diceCountForRoll, Boolean(skipContext))
-            : { modifier: 0, modifierLabel: '', sides: Array.from({ length: diceCountForRoll }, () => 6), consumedBonuses: [], appliedModifiers: [], hasAccountingMixup: false, isHardPath: false };
-          rollDice(isMoving, diceCountForRoll, rollEffects.modifier, rollEffects.sides, rollEffects.modifierLabel);
+            : { modifier: 0, modifierLabel: '', sides: Array.from({ length: diceCountForRoll }, () => 6), consumedBonuses: [], consumedEffects: [], appliedModifiers: [], hasAccountingMixup: false, isHardPath: false };
+          rollDice(isMoving, diceCountForRoll, rollEffects.modifier, rollEffects.sides, rollEffects.modifierLabel, rollEffects.consumedEffects);
           if (!skipContext && activePlayer) {
             const consumedIds = rollEffects.consumedBonuses.map((bonus) => bonus.id);
             setPlayers((current) => current.map((player) => player.id === active
               ? {
                   ...player,
                   nextRollDiceCount: undefined,
+                  nextRollBraked: undefined,
                   nextRollModifier: undefined,
                   nextRollModifiers: undefined,
                   nextRollModifierLabels: undefined,
@@ -1874,7 +1912,6 @@ export default function App() {
           key={`${activeFilmRoulette.player.id}-${activeFilmRoulette.cellLabel}-${activeFilmRoulette.player.position}`}
           request={activeFilmRoulette}
           allowSkip={!activeFilmRoulette.player.activeBonuses?.some((bonus) => bonus.effectId === 'cant-refuse')}
-          allowStartWatching={!holdOnBlocksRoll}
           onClose={(sectors, excludedMovieIds) => {
             setFilmRoulette((current) => current
               && current.player.id === active
@@ -1925,6 +1962,7 @@ export default function App() {
                     movie,
                     reviewOrder: current.participantIds,
                     seriesDiceCount: activeFilmRoulette.seriesDiceCount || current.seriesDiceCount,
+                    seriesMinutes: activeFilmRoulette.seriesMinutes ?? current.seriesMinutes,
                   }
                 : current,
               );
@@ -1940,6 +1978,7 @@ export default function App() {
                 ? (player.activeBonuses?.some((bonus) => bonus.effectId === 'serial-maniac') ? 1 : activeFilmRoulette.seriesDiceCount)
                 : undefined,
               seriesForcedLong: movie.contentType === 'series' && Boolean(player.activeBonuses?.some((bonus) => bonus.effectId === 'serial-maniac')),
+              seriesMinutes: activeFilmRoulette.seriesMinutes,
             });
             appendGameHistory(
               setHistory,
@@ -1983,22 +2022,8 @@ export default function App() {
             !activePendingMovie.isPenalty && !activePendingMovie.isFinalZone && !activePendingMovie.diceCountAfter && !activePendingMovie.movie.duration && players.find((player) => player.id === activePendingMovie.playerId)?.branchKind !== 'short'
           }
           allowSkip={!activePendingMovie.isPenalty && !players.find((player) => player.id === activePendingMovie.playerId)?.activeBonuses?.some((bonus) => bonus.effectId === 'cant-refuse')}
-          effectNotes={(players.find((player) => player.id === activePendingMovie.playerId)?.activeBonuses || [])
-            .filter((bonus) => ['voice-randomizer', 'cant-refuse'].includes(bonus.effectId)
-              || (activePendingMovie.contentType === 'series'
-                ? (bonus.effectId === 'two-for-one' ? bonus.armed : ['nakat', 'serial-maniac'].includes(bonus.effectId))
-                : bonus.effectId === 'brake'))
-            .map((bonus) => bonus.effectId === 'two-for-one'
-              ? 'Два по цене одного: для зачёта можно посмотреть на одну серию меньше.'
-              : bonus.effectId === 'nakat'
-                ? 'Накат: для зачёта нужно посмотреть на одну серию больше.'
-                : bonus.effectId === 'serial-maniac'
-                  ? 'Серийный маньяк: сериал смотрится 240 минут; после просмотра будет один кубик.'
-                  : bonus.effectId === 'brake'
-                    ? 'Тормоз: после просмотра полнометражного тайтла будет один кубик.'
-                    : bonus.effectId === 'voice-randomizer'
-                      ? 'Выбери случайную русскую озвучку для просмотра.'
-                      : 'Безотказный тип: этот тайтл нельзя пропустить.')}
+          viewingEffects={pendingMovieEffects}
+          seriesMinutes={pendingSeriesMinutes}
           onClose={() => setReviewOpen(false)}
           onNotWatched={() => {
             if (!activePendingMovie) return;
@@ -2011,20 +2036,20 @@ export default function App() {
           onSubmit={submitMovieReview}
         />
       )}
-      {activePendingMovie?.needsWatchIntro && !reviewOpen && <div className="film-roulette-overlay" role="dialog" aria-modal="true">
-        <section className="film-result youtube-intro">
-          <div className="film-result__topline"><p>ПЕРЕЙТИ К ПРОСМОТРУ</p></div>
-          <h1>{activePendingMovie.movie.title}</h1>
-          {activePendingMovie.movie.sourceUrl && <a href={activePendingMovie.movie.sourceUrl} target="_blank" rel="noreferrer">Открыть страницу IMDb</a>}
-          <p>Посмотри выбранный тайтл, а после просмотра вернись сюда, чтобы оставить оценку и отзыв.</p>
-          <button className="gold-primary-action" type="button" disabled={holdOnBlocksRoll} onClick={() => {
+      {activePendingMovie?.needsWatchIntro && !reviewOpen && (
+        <WatchTitleIntro
+          movie={activePendingMovie.movie}
+          viewingEffects={pendingMovieEffects}
+          seriesMinutes={activePendingMovie.contentType === 'series' ? pendingSeriesMinutes : undefined}
+          label={activePendingMovie.ownTitle ? 'Что ж, посмотрим' : undefined}
+          onContinue={() => {
             setPendingMovie((current) => current && current.playerId === active
               ? { ...current, needsWatchIntro: false }
               : current);
-            setReviewOpen(true);
-          }}>{holdOnBlocksRoll ? 'Можно начать после 18:00 GMT+5' : 'Посмотрел?'}</button>
-        </section>
-      </div>}
+            if (!activePendingMovie.ownTitle) setReviewOpen(true);
+          }}
+        />
+      )}
       {activeYoutubeRequest && youtubeReviewOpen && <YoutubeReviewModal
         theme={activeYoutubeRequest.theme}
         onClose={() => setYoutubeReviewOpen(false)}
@@ -2063,6 +2088,7 @@ export default function App() {
         <BonusRoulette
           request={activeBonusRoulette}
           playerName={players.find((item) => item.id === activeBonusRoulette.playerId)?.name || 'Игрок'}
+          kinoVidX={gameEffectState.kinoVid26X}
           onClose={(sectors) => {
             setBonusRoulette((current) => current
               ? { ...current, sectors }
@@ -2130,6 +2156,7 @@ export default function App() {
         <EffectResultModal
           title={effectResult.title}
           message={effectResult.message}
+          d8={effectResult.d8}
           onContinue={() => {
             setEffectResult(null);
             effectResult.onContinue?.();

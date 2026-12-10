@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:online": "vite --mode online --host 127.0.0.1 --port 5174 --strictPort",
+    "dev:api": "node --watch --watch-preserve-output server/index.ts",
+    "admin:reset-password": "node server/index.ts --reset-admin-password",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },

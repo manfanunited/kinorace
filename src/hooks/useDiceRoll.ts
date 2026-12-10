@@ -8,6 +8,7 @@ type PendingDiceRoll = {
   sides: number[];
   modifier: number;
   modifierLabel?: string;
+  consumedEffects?: string[];
 };
 
 function readPendingDiceRoll(): PendingDiceRoll | null {
@@ -34,6 +35,7 @@ export function useDiceRoll() {
   const [diceSides, setDiceSides] = useState<number[]>(restoredRoll?.sides || [6]);
   const [diceModifier, setDiceModifier] = useState(restoredRoll?.modifier || 0);
   const [diceModifierLabel, setDiceModifierLabel] = useState(restoredRoll?.modifierLabel || '');
+  const [diceConsumedEffects, setDiceConsumedEffects] = useState(restoredRoll?.consumedEffects || []);
   const rollTimeout = useRef<number | null>(null);
   const diceTotal = diceValues.reduce((sum, value) => sum + value, 0) + diceModifier;
 
@@ -53,12 +55,13 @@ export function useDiceRoll() {
     setDiceSides([6]);
     setDiceModifier(0);
     setDiceModifierLabel('');
+    setDiceConsumedEffects([]);
     localStorage.removeItem(pendingDiceRollKey);
   };
 
   const clearPendingDiceRoll = useCallback(() => localStorage.removeItem(pendingDiceRollKey), []);
 
-  const openDiceTray = (isMoving: boolean, count = 1, modifier = 0, sides: number[] = Array.from({ length: count }, () => 6)) => {
+  const openDiceTray = (isMoving: boolean, count = 1, modifier = 0, sides: number[] = Array.from({ length: count }, () => 6), effects: string[] = []) => {
     if (isMoving || diceRolling || diceOpen) return;
     clearPendingDiceRoll();
     setDiceValues([]);
@@ -66,16 +69,18 @@ export function useDiceRoll() {
     setDiceSides(sides);
     setDiceModifier(modifier);
     setDiceModifierLabel('');
+    setDiceConsumedEffects(effects);
     setDiceReady(false);
     setDiceClosing(false);
     setDiceOpen(true);
   };
 
-  const rollDice = (isMoving: boolean, count = 1, modifier = 0, sides: number[] = Array.from({ length: count }, () => 6), modifierLabel = '') => {
+  const rollDice = (isMoving: boolean, count = 1, modifier = 0, sides: number[] = Array.from({ length: count }, () => 6), modifierLabel = '', effects: string[] = []) => {
     if (diceRolling || diceReady || isMoving) return;
     setDiceCount(count);
     setDiceModifier(modifier);
     setDiceModifierLabel(modifierLabel);
+    setDiceConsumedEffects(effects);
     setDiceSides(sides);
     setDiceRolling(true);
     const result = Array.from(
@@ -89,6 +94,7 @@ export function useDiceRoll() {
         sides,
         modifier,
         modifierLabel,
+        consumedEffects: effects,
       } satisfies PendingDiceRoll));
     } catch {
       // Keep the current roll available in memory when browser storage is unavailable.
@@ -115,6 +121,7 @@ export function useDiceRoll() {
     diceSides,
     diceModifier,
     diceModifierLabel,
+    diceConsumedEffects,
     diceTotal,
     resetDiceRoll,
     clearPendingDiceRoll,

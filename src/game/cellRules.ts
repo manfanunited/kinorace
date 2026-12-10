@@ -1,4 +1,15 @@
+import { boardCells, routeCells } from './model.ts';
+
 export type CellContentType = 'movie' | 'series' | 'mixed' | 'youtube';
+
+export function boardThemeOptions() {
+  const themes = new Map<string, CellContentType>();
+  for (const cell of [...boardCells, ...routeCells]) {
+    if (cell.theme) themes.set(cell.theme, 'movie');
+  }
+  for (const { theme, contentType } of Object.values(cellRules)) themes.set(theme, contentType);
+  return themes;
+}
 
 export const cellRules: Record<string, { theme: string; contentType: CellContentType }> = {
   "penalty-1": { "theme": "Мультфильмы и мультсериалы (не аниме)", "contentType": "mixed" },
@@ -209,7 +220,7 @@ export const cellRules: Record<string, { theme: string; contentType: CellContent
   },
   "55": {
     "theme": "Союзмультфильм",
-    "contentType": "series"
+    "contentType": "mixed"
   },
   "56": {
     "theme": "Мультфильмы 00х",
@@ -349,7 +360,7 @@ export const cellRules: Record<string, { theme: string; contentType: CellContent
   },
   "92": {
     "theme": "Аниме Хаяо Миядзаки",
-    "contentType": "series"
+    "contentType": "movie"
   },
   "94": {
     "theme": "Мультфильм 18+",

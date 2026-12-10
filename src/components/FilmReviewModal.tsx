@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
+import { EffectBadges, seriesDiscountTitle } from './EffectBadges';
+import { SeriesWatchDuration } from './SeriesWatchDuration';
 import {
   formatMovieDuration,
   fetchWheelMovieMeta,
@@ -13,7 +15,11 @@ type FilmReviewModalProps = {
   contentType?: 'movie' | 'series';
   allowLongDurationChoice?: boolean;
   allowSkip?: boolean;
-  effectNotes?: string[];
+  busy?: boolean;
+  actionError?: string;
+  seriesMinutes?: 120 | 240;
+  sharedSeries?: boolean;
+  viewingEffects?: string[];
   onClose: () => void;
   onNotWatched: () => void;
   onSubmit: (
@@ -24,7 +30,7 @@ type FilmReviewModalProps = {
   ) => void;
 };
 
-export function FilmReviewModal({ movie, contentType = 'movie', allowLongDurationChoice = false, allowSkip = true, effectNotes = [], onClose, onNotWatched, onSubmit }: FilmReviewModalProps) {
+export function FilmReviewModal({ movie, contentType = 'movie', allowLongDurationChoice = false, allowSkip = true, busy = false, actionError, seriesMinutes, sharedSeries, viewingEffects = [], onClose, onNotWatched, onSubmit }: FilmReviewModalProps) {
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState<number | null>(null);
   const [review, setReview] = useState('');
@@ -32,20 +38,17 @@ export function FilmReviewModal({ movie, contentType = 'movie', allowLongDuratio
   const [posterFailed, setPosterFailed] = useState(false);
   const [movieData, setMovieData] = useState(movie);
   const [longerThanTwoHoursThirty, setLongerThanTwoHoursThirty] = useState(false);
-  const metadataRequested = useRef(false);
 
   useEffect(() => {
     if (
-      metadataRequested.current ||
       !movie.imdbId.startsWith('tt') ||
-      (movieData.imdbRating !== null && movieData.posterUrl && movieData.duration)
+      (movie.imdbRating !== null && movie.posterUrl && movie.duration)
     ) return;
-    metadataRequested.current = true;
     const controller = new AbortController();
 
     fetchWheelMovieMeta(movie.imdbId, contentType, controller.signal)
       .then((meta) => {
-        if (!meta) return;
+        if (!meta || controller.signal.aborted) return;
         const value = Number.parseFloat(String(meta.imdbRating || ''));
         setMovieData((current) => ({
           ...current,
@@ -60,7 +63,7 @@ export function FilmReviewModal({ movie, contentType = 'movie', allowLongDuratio
       .catch(() => undefined);
 
     return () => controller.abort();
-  }, [contentType, movie.imdbId, movieData.duration, movieData.imdbRating, movieData.posterUrl]);
+  }, [contentType, movie.imdbId, movie.duration, movie.imdbRating, movie.posterUrl]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -91,7 +94,7 @@ export function FilmReviewModal({ movie, contentType = 'movie', allowLongDuratio
         <p className="film-result__duration">
           Продолжительность: {movieData.duration || '—'}
         </p>
-        {effectNotes.map((note) => <p className="film-result__duration" key={note}>{note}</p>)}
+        <EffectBadges titles={viewingEffects.filter((title) => !seriesMinutes || title !== seriesDiscountTitle)} />
         {movieData.originalTitle !== movieData.title && <p className="film-result__year">{movieData.originalTitle}</p>}
 
         {(movieData.posterUrl || movie.imdbId.startsWith('tt')) && <div className="film-result__poster">
@@ -143,14 +146,6 @@ export function FilmReviewModal({ movie, contentType = 'movie', allowLongDuratio
         </div>}
 
         <form className="film-review__form" onSubmit={submit}>
-          {allowLongDurationChoice && !movieData.duration && <label className="film-review__long-duration">
-            <input
-              type="checkbox"
-              checked={longerThanTwoHoursThirty}
-              onChange={(event) => setLongerThanTwoHoursThirty(event.target.checked)}
-            />
-            <span>Идёт более 2ч30мин</span>
-          </label>}
           <fieldset className="film-review__rating-field" onMouseLeave={() => setHoverRating(null)}>
             <legend>Твоя оценка</legend>
             <div className="film-review__stars">
@@ -207,17 +202,31 @@ export function FilmReviewModal({ movie, contentType = 'movie', allowLongDuratio
               rows={5}
             />
           </label>
-          {error && <p className="film-review__error" role="alert">{error}</p>}
+          {(error || actionError) && <p className="film-review__error" role="alert">{error || actionError}</p>}
+          {contentType === 'series' && seriesMinutes && <SeriesWatchDuration
+            minutes={seriesMinutes}
+            shared={sharedSeries}
+            effects={viewingEffects}
+          />}
           <div className="film-review__actions">
             {allowSkip && <button
               className="film-result__secondary-action"
               type="button"
               onClick={onNotWatched}
+              disabled={busy}
             >
               Не посмотрел
             </button>}
-            <button className="gold-primary-action" type="submit">Просмотрено</button>
+            <button className="gold-primary-action" type="submit" disabled={busy}>Просмотрено</button>
           </div>
+          {contentType === 'movie' && allowLongDurationChoice && !movieData.duration && <label className="film-review__long-duration">
+            <input
+              type="checkbox"
+              checked={longerThanTwoHoursThirty}
+              onChange={(event) => setLongerThanTwoHoursThirty(event.target.checked)}
+            />
+            <span>Фильм был больше 2ч 30мин</span>
+          </label>}
         </form>
       </section>
     </div>

@@ -11,7 +11,10 @@ import {
   getRouteCellLabel,
 } from './model';
 import type { FilmRouletteRequest } from './filmRoulette';
+import { isLuckWheelCell, usesFinalZoneRules } from './filmRoulette';
 import { cellRules } from './cellRules';
+import { getBackwardSteps } from './forwardMovement';
+import { animateSpecialMovement, getMovementDuration } from './movementAnimation';
 import type { BoardTrap } from './effectState';
 import {
   appendDiceRollHistory,
@@ -342,32 +345,6 @@ export function usePlayerMovement({
   const [slideFrom, setSlideFrom] = useState<number | null>(null);
   const [slideProgress, setSlideProgress] = useState(0);
   const [isMoving, setIsMoving] = useState(false);
-  const animateMovement = (duration: number) =>
-    new Promise<void>((resolve) => {
-      const startedAt = performance.now();
-
-      const frame = (now: number) => {
-        const rawProgress = Math.min(
-          (now - startedAt) / duration,
-          1
-        );
-
-        const easedProgress =
-          rawProgress < 0.5
-            ? 4 * rawProgress * rawProgress * rawProgress
-            : 1 - Math.pow(-2 * rawProgress + 2, 3) / 2;
-
-        setSlideProgress(easedProgress);
-
-        if (rawProgress < 1) {
-          window.requestAnimationFrame(frame);
-        } else {
-          resolve();
-        }
-      };
-
-      window.requestAnimationFrame(frame);
-    });
 
   const startPlayerMove = async (options: PlayerMoveOptions = {}) => {
     if (isMoving) return;
@@ -395,17 +372,20 @@ export function usePlayerMovement({
     if (!diceReady) return;
 
     let roll = Math.abs(diceTotal);
-    const disorientation = direction === 'forward'
-      ? movingPlayer.activeBonuses?.find((bonus) => bonus.effectId === 'disorientation'
-        && (bonus.triggerValues || []).some((value) => diceValues.includes(value)))
+    const disorientation = direction === 'forward' && movingPlayer.branchKind !== 'short'
+      ? movingPlayer.activeBonuses?.find(({ effectId, targetPlayerId }) =>
+        effectId === 'disorientation' && targetPlayerId === movingPlayer.id,
+      )
       : undefined;
     if (disorientation) {
-      roll = 0;
+      const halted = disorientation.triggerValues?.some((value) => diceValues.includes(value));
+      if (halted) roll = 0;
       setPlayers((currentPlayers) => currentPlayers.map((player) => player.id === movingPlayer.id
         ? { ...player, activeBonuses: (player.activeBonuses || []).filter((bonus) => bonus.id !== disorientation.id), appliedBonuses: [...(player.appliedBonuses || []), disorientation] }
         : player,
       ));
-      appendGameHistory(setHistory, `${movingPlayer.name}: «Дезориентация» от игрока ${players.find((player) => player.id === disorientation.ownerPlayerId)?.name || 'неизвестного игрока'} сработала: выпало одно из заданных значений (${diceValues.join(', ')}), игрок остался на месте`);
+      const outcome = halted ? 'Маркер остался на месте.' : 'Совпадения не было, ловушка израсходована.';
+      appendGameHistory(setHistory, `${movingPlayer.name}: «Дезориентация» от игрока ${players.find((player) => player.id === disorientation.ownerPlayerId)?.name || 'неизвестного игрока'}. Выбраны значения: ${disorientation.triggerValues?.join(' и ')}. Выпало: ${diceValues.join(' + ')}. ${outcome}`);
     }
     appendDiceRollHistory(setHistory, movingPlayer.name, diceValues);
 
@@ -436,17 +416,8 @@ export function usePlayerMovement({
           ),
         );
 
-        const duration =
-          animationType === 'spiral'
-            ? (fromPosition === 15 && patch.position === 16) ||
-              (fromPosition === 16 && patch.position === 15)
-              ? 1050
-              : 6150
-            : animationType === 'teleport'
-              ? 1200
-              : 1500;
-
-        await animateMovement(duration);
+        const duration = getMovementDuration(animationType, fromPosition, patch.position ?? fromPosition);
+        await animateSpecialMovement(duration, setSlideProgress);
 
         setSpecialSlide(false);
         setSpecialSlideType(null);
@@ -472,85 +443,10 @@ export function usePlayerMovement({
     let stepsMoved = 0;
 
     if (direction === 'backward') {
-      for (let index = 0; index < roll; index++) {
-        if (current.position <= 0) break;
-        let reachedBranchEntry = false;
-
-        if (current.penaltyRouteId && current.routePosition) {
-          const penalty = penaltyConfigs.find(
-            (item) => item.id === current.penaltyRouteId,
-          );
-          const routeIndex = penalty?.route.indexOf(current.routePosition) ?? -1;
-
-          if (penalty && routeIndex > 0) {
-            current = {
-              ...current,
-              routePosition: penalty.route[routeIndex - 1],
-            };
-          } else if (penalty) {
-            current = {
-              ...current,
-              position: penalty.entry,
-              routePosition: undefined,
-              penaltyRouteId: undefined,
-            };
-          }
-        } else if (current.routePosition && current.branchId && current.branchKind) {
-          const branch = branchConfigs.find(
-            (item) => item.entry === current.branchId,
-          );
-          const routeIds = branch
-            ? current.branchKind === 'long'
-              ? branch.long
-              : current.branchKind === 'short'
-                ? branch.short
-                : branch.normal.map(String)
-            : [];
-          const routeIndex = routeIds.indexOf(current.routePosition);
-
-          if (branch && routeIndex > 0) {
-            current = {
-              ...current,
-              routePosition: routeIds[routeIndex - 1],
-            };
-          } else if (branch) {
-            current = {
-              ...current,
-              position: branch.entry,
-              routePosition: undefined,
-              branchId: undefined,
-              branchKind: undefined,
-            };
-            reachedBranchEntry = true;
-          }
-        } else {
-          const atBranchCheckpoint = branchConfigs.some(
-            (branch) => branch.checkpoint === current.position,
-          );
-          if (atBranchCheckpoint) break;
-
-          current = {
-            ...current,
-            position: Math.max(0, current.position - 1),
-            branchId: undefined,
-            branchKind: undefined,
-            routePosition: undefined,
-            penaltyRouteId: undefined,
-          };
-        }
-
-        if (
-          !current.routePosition &&
-          branchConfigs.some((branch) => branch.entry === current.position)
-        ) {
-          reachedBranchEntry = true;
-        }
-
+      for (const step of getBackwardSteps(current, roll)) {
+        current = { ...current, ...step };
         await moveStep(current);
         stepsMoved++;
-
-        // Вход развилки завершает обратный ход; оставшиеся шаги сгорают.
-        if (reachedBranchEntry) break;
       }
     } else {
 
@@ -620,7 +516,7 @@ export function usePlayerMovement({
           await mainMoveForward(roll);
         } else if (current.branchKind === 'short') {
           const cell = routeCells.find(
-            (r) => r.id === (current.routePosition || routeIds[0])
+            (r) => r.id === current.routePosition
           );
 
           const required = cell?.exitRule?.match(/\b([2-5])\b/)?.[1];
@@ -903,10 +799,7 @@ export function usePlayerMovement({
       : activeThemeTrap
         ? 'movie'
         : cellRule?.contentType || 'movie';
-    const luckWheel = landedContentType !== 'youtube' && (
-      (current.position >= 30 && current.position <= 55) ||
-      (current.position >= 80 && current.position <= 100)
-    );
+    const luckWheel = isLuckWheelCell(current.position, landedContentType);
 
     if (landedTheme) {
       await new Promise<void>((resolve) =>
@@ -918,7 +811,7 @@ export function usePlayerMovement({
         theme: landedTheme,
         contentType: landedContentType,
         isPenalty: Boolean(current.penaltyRouteId && current.routePosition),
-        isFinalZone: !current.routePosition && current.position >= 81 && current.position <= 100,
+        isFinalZone: usesFinalZoneRules(current),
         luckWheel,
         cellLabel: current.routePosition
           ? getRouteCellLabel(current.routePosition)
