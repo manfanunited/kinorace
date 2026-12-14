@@ -78,7 +78,7 @@ export function DiceTray({
           titles={effectTitles}
           details={disorientationValues ? { Дезориентация: `Выбраны значения: ${disorientationValues.join(' и ')}.` } : undefined}
         />
-        <div className={`dice-tray ${isClosing ? 'is-closing' : ''}`}>
+        <div className={`dice-tray ${isReady ? 'dice-tray--result' : ''} ${isClosing ? 'is-closing' : ''}`}>
           <div className="dice-tray__topline">
             <span>{isReverseMove ? 'ПРОПУСК ТАЙТЛА' : 'ХОД ИГРОКА'}</span>
             {!isRolling && !isReady && (

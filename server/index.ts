@@ -241,11 +241,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       if (!changes) throw new RequestError(409, 'Все 10 слотов уже созданы.');
       return send(response, 201, { slots: listSlots() });
     }
-    const adminAction = path.match(/^\/api\/admin\/players\/(\d+)\/(move|remove|reset-cell)$/);
+    const adminAction = path.match(/^\/api\/admin\/players\/(\d+)\/(move|remove|reset-cell|edit-title)$/);
     if (method === 'POST' && adminAction) {
       const id = Number(adminAction[1]);
       const action = adminAction[2];
-      const body = action === 'move' ? await readBody(request) : {};
+      const body = action === 'move' || action === 'edit-title' ? await readBody(request) : {};
       if (!getSession(request, 'admin')) throw new RequestError(401, 'Вход требуется.');
       const { phase } = game.race();
       if (action === 'remove' && (phase === 'last-turns' || phase === 'finished')) {
@@ -265,6 +265,16 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
           contentType: contentType === 'movie' || contentType === 'series' ? contentType : undefined,
           duration: duration === 120 || duration === 240 ? duration : undefined,
         });
+      } else if (action === 'edit-title') {
+        const { taskId, contentType, minutes } = body;
+        if (typeof taskId !== 'string' || (contentType !== 'movie' && contentType !== 'series')) {
+          throw new RequestError(400, 'Выбери тип текущего тайтла.');
+        }
+        if (contentType === 'series' ? minutes !== 120 && minutes !== 240
+          : minutes !== null && (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > 59999)) {
+          throw new RequestError(400, 'Укажи допустимую продолжительность просмотра.');
+        }
+        game.editCurrentTitle(id, taskId, contentType, minutes as number | null);
       } else if (action === 'reset-cell') {
         game.resetPlayerCell(id);
       } else {

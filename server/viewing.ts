@@ -286,7 +286,8 @@ export function createViewingStore(db: DatabaseSync) {
         }
       }))) throw new GameConflict('Добавь хотя бы одну корректную ссылку на видео.');
       const movie = task.movie;
-      const duration = normalizeMovieDuration(movie?.duration) || normalizeMovieDuration(action.duration);
+      const duration = normalizeMovieDuration(movie?.duration) ||
+        (movie?.adminEditedDuration ? undefined : normalizeMovieDuration(action.duration));
       const watched: WatchedMovie = {
         imdbId: movie?.imdbId || '',
         title: movie ? getRussianTitle(movie.title, movie.originalTitle) : task.theme,

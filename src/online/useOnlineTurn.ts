@@ -111,9 +111,9 @@ export function useOnlineTurn(profile: OnlinePlayer, onExpired: (message: string
       if (!alive.current) return;
       if (action.type === 'roll') {
         pendingRollId.current = null;
-        await wait(500);
+        await wait(5000);
       }
-      if (action.type === 'effect-notice-roll') await wait(500);
+      if (action.type === 'effect-notice-roll') await wait(5000);
       if (action.type === 'move' || result.steps?.length) {
         if (result.steps?.length) {
           if (action.type === 'effect-notice-close') setGame({ ...game, effectNotice: null, branchChoice: null });

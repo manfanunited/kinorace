@@ -7,6 +7,59 @@ import { AdminBonusControls } from '../components/AdminBonusControls';
 
 type SlotList = { slots: OnlineSlot[] };
 
+function AdminCurrentTitle({ title, busy, onSave }: {
+  title: NonNullable<OnlineSlot['currentTitle']>;
+  busy: boolean;
+  onSave: (title: NonNullable<OnlineSlot['currentTitle']>) => void;
+}) {
+  const [type, setType] = useState(title.contentType);
+  const [minutes, setMinutes] = useState(title.contentType === 'movie' ? title.minutes?.toString() ?? '' : '');
+  const [seriesMinutes, setSeriesMinutes] = useState(title.contentType === 'series' ? title.minutes ?? 120 : 120);
+  return (
+    <details>
+      <summary>Изменить тип или длительность тайтла</summary>
+      <form className="online-form" onSubmit={(event) => {
+        event.preventDefault();
+        onSave({
+          taskId: title.taskId,
+          contentType: type,
+          minutes: type === 'series' ? seriesMinutes : minutes ? Number(minutes) : null,
+        });
+      }}>
+        <label>
+          Тип тайтла
+          <select value={type} onChange={(event) => setType(event.target.value === 'series' ? 'series' : 'movie')}>
+            <option value="movie">Фильм</option>
+            <option value="series">Сериал</option>
+          </select>
+        </label>
+        {type === 'series' ? (
+          <label>
+            Время просмотра
+            <select value={seriesMinutes} onChange={(event) => setSeriesMinutes(Number(event.target.value))}>
+              <option value={120}>120 минут</option>
+              <option value={240}>240 минут</option>
+            </select>
+          </label>
+        ) : (
+          <label>
+            Длительность фильма, минут
+            <input
+              type="number"
+              min={1}
+              max={59999}
+              value={minutes}
+              placeholder="Неизвестна"
+              onChange={(event) => setMinutes(event.target.value)}
+            />
+          </label>
+        )}
+        <button type="submit" className="gold-primary-action" disabled={busy}>Сохранить тайтл</button>
+      </form>
+    </details>
+  );
+}
+
 export function OnlineAdmin() {
   const [slots, setSlots] = useState<OnlineSlot[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -227,6 +280,27 @@ export function OnlineAdmin() {
                   <li key={slot.id}>
                     <strong>{slot.name || `Игрок ${slot.id} · ожидает входа`}</strong>
                     {slot.stage && <span>{slot.stage}{slot.title && ` · «${slot.title}»`}</span>}
+                    {slot.currentTitle && (
+                      <>
+                        <span>
+                          {slot.currentTitle.contentType === 'movie' ? 'Фильм' : 'Сериал'}
+                          {' · '}
+                          {slot.currentTitle.minutes === null ? 'Длительность неизвестна' : `${slot.currentTitle.minutes} мин`}
+                        </span>
+                        {canRecover && (
+                          <AdminCurrentTitle
+                            key={JSON.stringify(slot.currentTitle)}
+                            title={slot.currentTitle}
+                            busy={busy}
+                            onSave={(title) => void run(async () => {
+                              const result = await api<SlotList>(`/admin/players/${slot.id}/edit-title`, title);
+                              setSlots(result.slots);
+                              setNotice('Данные текущего тайтла обновлены.');
+                            })}
+                          />
+                        )}
+                      </>
+                    )}
                     {slot.name && <AdminBonusControls
                       bonuses={slot.bonuses}
                       busy={busy}

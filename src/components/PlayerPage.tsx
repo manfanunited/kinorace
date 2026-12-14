@@ -14,6 +14,7 @@ type PlayerPageProps = {
   players: Player[];
   history: GameHistoryEntry[];
   onClose: () => void;
+  onEditMarker?: () => void;
   onApplyBonus?: (playerId: number, bonusId: string) => void;
 };
 
@@ -82,6 +83,7 @@ export function PlayerPage({
   players,
   history,
   onClose,
+  onEditMarker,
   onApplyBonus,
 }: PlayerPageProps) {
   const renderHistoryMessage = (message: string) => message.split(/(https?:\/\/[^\s,)]+)/g).map((part, index) =>
@@ -108,6 +110,15 @@ export function PlayerPage({
       >
         <div className="player-profile__topline">
           <h2>Профиль игрока</h2>
+          {onEditMarker && (
+            <button
+              className="header-nav-button player-profile__edit"
+              type="button"
+              onClick={onEditMarker}
+            >
+              Изменить маркер
+            </button>
+          )}
           <button
             className="player-profile__close"
             type="button"

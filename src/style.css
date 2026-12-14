@@ -2245,6 +2245,24 @@ button {
    letter-spacing: 0.2em;
 }
 
+.dice-tray--result {
+   height: auto;
+   min-height: min(428px, 94vw);
+   padding-block: 36px;
+}
+
+.dice-tray--result .dice-tray__topline {
+   position: static;
+}
+
+.dice-tray--result h2 {
+   margin-top: 8px;
+}
+
+.dice-tray--result .dice-tray__hint {
+   margin-bottom: 12px;
+}
+
 .dice-tray__close {
    position: absolute;
    right: 22px;
@@ -2530,6 +2548,10 @@ button {
    color: #e2c47e;
    font-size: 15px;
    font-weight: 600;
+}
+
+.player-profile__edit {
+   margin-left: auto;
 }
 
 .player-profile__close {

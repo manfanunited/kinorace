@@ -6,6 +6,7 @@ export type WheelMovie = {
   imdbRating: number | null;
   kinopoiskRating: number | null;
   duration?: string | null;
+  adminEditedDuration?: boolean;
   posterUrl?: string;
   contentType?: 'movie' | 'series';
   wheelId?: string;

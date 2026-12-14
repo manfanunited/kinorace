@@ -35,7 +35,6 @@ export type BoardTooltip = {
   top: number;
   number: string;
   theme?: string;
-  instructions: { icon: string; name: string }[];
   bonuses: { icon: string; name: string }[];
   players: Player[];
 };
@@ -190,12 +189,11 @@ export function GameBoard({
     }
     const cellKey = `board:${cell.id}`;
     const { theme, contentType } = getCellTheme(cellKey, String(cell.id), cell.theme);
-    const instructions: BoardTooltip['instructions'] = [];
     const bonuses = getTooltipBonuses(cellKey, cell.id, cell.transition ? undefined : theme, contentType);
     if (cell.id === 0) bonuses.unshift({ icon: '🏁', name: cell.name ?? 'Старт' });
     if (cell.special) bonuses.unshift({ icon: '⭐', name: cell.special });
     if (cell.transition) {
-      instructions.push({ icon: '🔀', name: `Переход на клетку ${cell.transition}` });
+      bonuses.unshift({ icon: '🔀', name: `Переход на клетку ${cell.transition}` });
     }
 
     setHoverTooltip({
@@ -203,7 +201,6 @@ export function GameBoard({
       top: cell.top,
       number: cell.id === 0 ? 'S' : String(cell.id),
       theme: cell.id === 0 ? undefined : theme || cell.name || 'Обычная клетка',
-      instructions,
       bonuses,
       players: players.filter((player) => player.position === cell.id),
     });
@@ -218,6 +215,8 @@ export function GameBoard({
     const { theme, contentType } = getCellTheme(cellKey, cell.id, cell.theme);
     const entry = branchConfigs.find(({ long, short }) => long.includes(cell.id) || short.includes(cell.id))?.entry ??
       penaltyConfigs.find(({ route }) => route.includes(cell.id))?.entry;
+    const bonuses = getTooltipBonuses(cellKey, entry ?? 0, theme, contentType);
+    if (cell.exitRule) bonuses.unshift({ icon: '🚪', name: cell.exitRule });
     setHoverTooltip({
       left: cell.left,
       top: cell.top,
@@ -229,8 +228,7 @@ export function GameBoard({
           : cell.route === 'short'
             ? 'Короткий маршрут'
             : 'Штрафной маршрут'),
-      instructions: cell.exitRule ? [{ icon: '🚪', name: cell.exitRule }] : [],
-      bonuses: getTooltipBonuses(cellKey, entry ?? 0, theme, contentType),
+      bonuses,
       players: [],
     });
   };
@@ -451,12 +449,6 @@ export function GameBoard({
               {hoverTooltip.theme && <div className="board-cell-tooltip__theme">
                 {hoverTooltip.theme}
               </div>}
-              {hoverTooltip.instructions.map(({ icon, name }) => (
-                <div className="board-cell-tooltip__bonus" key={name}>
-                  <span>{icon}</span>
-                  <span>{name}</span>
-                </div>
-              ))}
               <hr className="board-cell-tooltip__divider" />
               <div className="board-cell-tooltip__bonuses">
                 {hoverTooltip.bonuses.length ? (

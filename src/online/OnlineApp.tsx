@@ -122,7 +122,8 @@ function OnlineField({ profile, onEdit, onExpired }: {
   const countdown = useRaceCountdown(race);
   const raceLocked = !race || race.phase === 'waiting' || race.phase === 'finished' ||
     (race.phase === 'last-turns' && !race.remaining.includes(profile.id));
-  const selected = players.find((player) => player.id === selectedId);
+  const selected = players.find((player) => player.id === selectedId) ??
+    (selectedId === profile.id ? profile : undefined);
   const currentPlayer = players.find((player) => player.id === profile.id) ?? profile;
   const targetBonus = currentPlayer.activeBonuses?.find(({ id, effectId }) =>
     id === targetBonusId && playerTrapIds.includes(effectId),
@@ -250,7 +251,14 @@ function OnlineField({ profile, onEdit, onExpired }: {
           setSection(nextSection);
         }}
         accountActions={<>
-          <button type="button" className="header-nav-button" onClick={onEdit} disabled={Boolean(busy)}>Мой маркер</button>
+          <button
+            type="button"
+            className="header-nav-button"
+            onClick={() => setSelectedId(profile.id)}
+            disabled={Boolean(busy)}
+          >
+            Мой профиль
+          </button>
           <button type="button" className="header-nav-button" onClick={() => void logout()} disabled={leaving || Boolean(busy)}>
             Выйти
           </button>
@@ -479,6 +487,7 @@ function OnlineField({ profile, onEdit, onExpired }: {
           players={players}
           history={game?.history || []}
           onClose={() => setSelectedId(null)}
+          onEditMarker={selected.id === profile.id && !busy ? onEdit : undefined}
           onApplyBonus={selected.id === profile.id ? (_playerId, bonusId) => {
             const effect = currentPlayer.activeBonuses?.find(({ id }) => id === bonusId);
             if (effect?.effectId === 'two-for-one') void perform({ type: 'arm-two-for-one', bonusId });

@@ -104,7 +104,7 @@ export function useDiceRoll() {
       setDiceValues(result);
       setDiceRolling(false);
       setDiceReady(true);
-    }, 500);
+    }, 5000);
   };
 
   return {

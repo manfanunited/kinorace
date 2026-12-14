@@ -138,6 +138,14 @@ export function createSharedWatchStore(db: DatabaseSync, viewing: ReturnType<typ
     }
   }
 
+  function editTitle(group: Group, movie: WheelMovie, update: (id: number, task: OnlineViewing) => void) {
+    db.prepare('UPDATE shared_watches SET movie = ? WHERE id = ?').run(JSON.stringify(movie), group.id);
+    for (const member of members(group.id)) {
+      const task = viewing.read(member.player_id);
+      if (!member.reviewed && task?.movie && !task.skipping) update(member.player_id, task);
+    }
+  }
+
   function finalize(groupId: string) {
     const participants = members(groupId);
     if (participants.some((member) => !member.reviewed)) return;
@@ -167,5 +175,5 @@ export function createSharedWatchStore(db: DatabaseSync, viewing: ReturnType<typ
     finalize(group.id);
   }
 
-  return { groupFor, invite, choose, forceJoin, publish, canReroll, review, leave };
+  return { groupFor, invite, choose, forceJoin, publish, editTitle, canReroll, review, leave };
 }

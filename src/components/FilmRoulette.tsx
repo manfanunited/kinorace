@@ -188,7 +188,7 @@ export function FilmRoulette({
               originalTitle: typeof meta.originalTitle === 'string' ? meta.originalTitle : current.originalTitle,
               year: Number.parseInt(String(meta.year || ''), 10) || current.year,
               imdbRating: Number.isFinite(rating) ? rating : current.imdbRating,
-              duration: formatMovieDuration(meta.runtime) || current.duration,
+              duration: current.adminEditedDuration ? current.duration : formatMovieDuration(meta.runtime) || current.duration,
               posterUrl: typeof meta.poster === 'string' ? meta.poster : current.posterUrl,
             }
           : current);

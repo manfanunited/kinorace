@@ -100,7 +100,8 @@ export function OnlineViewingModal({ task, player, busy, allowReroll, error, clo
   if (wheelSectors) {
     return (
       <FilmRoulette
-        key={JSON.stringify(task.excludedMovieIds || [])}
+        key={JSON.stringify([task.excludedMovieIds, task.movie?.adminEditedDuration
+          ? [task.movie.contentType, task.movie.duration] : null])}
         request={{ ...task, player, sectors: wheelSectors, selectedMovie: task.movie }}
         allowSkip={allowSkip}
         allowReroll={!task.sharedTitle && !task.lowestRated && !task.forcedTitle && !task.adminAssigned && allowReroll}

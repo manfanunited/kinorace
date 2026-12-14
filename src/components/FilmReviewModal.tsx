@@ -36,7 +36,10 @@ export function FilmReviewModal({ movie, contentType = 'movie', allowLongDuratio
   const [review, setReview] = useState('');
   const [error, setError] = useState('');
   const [posterFailed, setPosterFailed] = useState(false);
-  const [movieData, setMovieData] = useState(movie);
+  const [movieMetadata, setMovieData] = useState(movie);
+  const movieData = movie.adminEditedDuration
+    ? { ...movieMetadata, contentType: movie.contentType, duration: movie.duration }
+    : movieMetadata;
   const [longerThanTwoHoursThirty, setLongerThanTwoHoursThirty] = useState(false);
 
   useEffect(() => {

@@ -15,7 +15,7 @@ import { createFogStore } from './fog.ts';
 import { boardCellKey, cellsAheadOfLeader } from '../src/game/boardTrapTargets.ts';
 import { fogVisibleCells } from '../src/game/fogGeometry.ts';
 import { withinTogetherRange } from '../src/game/togetherTrap.ts';
-import { createManualMovie } from '../src/game/customWheelMovie.ts';
+import { createManualMovie, getWheelMovieId } from '../src/game/customWheelMovie.ts';
 import type { LuckWheelEntry } from '../src/game/online.ts';
 import { getRussianTitle, wheelMovies, wheelSeries, type WheelMovie } from '../src/game/wheelMovies.ts';
 export { GameConflict } from './viewing.ts';
@@ -832,7 +832,7 @@ export function createGameStore(db: DatabaseSync) {
 
   function adminPlayerState(id: number) {
     const player = readProfile(id);
-    if (!player) return { stage: null, title: null };
+    if (!player) return { stage: null, title: null, currentTitle: null };
     const task = viewing.read(id);
     const notice = bonuses.notice(id);
     const sharedGroup = shared.groupFor(id);
@@ -850,7 +850,44 @@ export function createGameStore(db: DatabaseSync) {
       : task?.movie ? adminPlayerStages.assigned
       : task ? adminPlayerStages.selection
       : bonuses.pendingChallenge(id)?.bonus.title ?? adminPlayerStages.roll;
-    return { stage, title };
+    const contentType = task?.movie?.contentType ?? (task?.contentType === 'series' ? 'series' : 'movie');
+    const runtime = task?.movie?.duration?.match(/^(\d+):([0-5]\d)/);
+    const minutes = contentType === 'series' ? task?.sharedDuration ?? task?.duration ?? 120
+      : runtime ? Number(runtime[1]) * 60 + Number(runtime[2]) : null;
+    const currentTitle = task?.movie && !task.skipping ? { taskId: task.id, contentType, minutes } : null;
+    return { stage, title, currentTitle };
+  }
+
+  function editCurrentTitle(id: number, taskId: string, contentType: 'movie' | 'series', minutes: number | null) {
+    transaction(() => {
+      syncRace();
+      const state = race.read();
+      if (state.phase === 'finished' || (state.phase === 'last-turns' && !state.remaining.includes(id))) {
+        throw new GameConflict('Ход игрока уже завершён.');
+      }
+      const task = viewing.read(id);
+      if (!task?.movie || task.id !== taskId || task.skipping) {
+        throw new GameConflict('Текущий тайтл уже изменился. Обнови список игроков.');
+      }
+      const seriesDuration = contentType === 'series' ? (minutes === 240 ? 240 : 120) : undefined;
+      const movieDuration = contentType === 'movie' && minutes !== null
+        ? `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}:00`
+        : undefined;
+      const movie = { ...task.movie, contentType, duration: movieDuration, adminEditedDuration: true };
+      const update = (playerId: number, current: OnlineViewing) => {
+        const duration = contentType === 'series' && (current.isFinalZone || bonuses.hasSerialManiac(playerId))
+          ? 240 : seriesDuration;
+        const rewatch = contentType === 'series' ? current.rewatch : undefined;
+        viewing.save(playerId, {
+          ...current, movie, duration, rewatch,
+          sharedDuration: current.sharedTitle ? duration : undefined,
+          sectors: current.sectors?.map((sector) => getWheelMovieId(sector) === getWheelMovieId(movie) ? movie : sector),
+        });
+      };
+      const group = shared.groupFor(id);
+      if (group) shared.editTitle(group, movie, update);
+      else update(id, task);
+    });
   }
 
   function resetProgress() {
@@ -1047,7 +1084,7 @@ export function createGameStore(db: DatabaseSync) {
     declineLastTurn,
     readProfile, snapshot: (id: number) => transaction(() => { syncRace(); return snapshot(id); }), roll, move, chooseBranch, view, bonus, closeEffectNotice,
     rollEffectNotice, playerTrap, placePersonalTrap, placeBoardTrap, acknowledgeBonusLosses, completeChallenge, armTwoForOne,
-    moveFromAdmin, resetPlayerCell, resetProgress, adminPlayerState, removePlayer,
+    moveFromAdmin, resetPlayerCell, resetProgress, adminPlayerState, editCurrentTitle, removePlayer,
     adminBonuses: bonuses.adminList, manageAdminBonus,
   };
 }

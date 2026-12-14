@@ -132,7 +132,14 @@ export type OnlineSlot = {
   destination: string;
   stage: string | null;
   title: string | null;
+  currentTitle: AdminTitleDetails | null;
   bonuses: { id: string; title: string; state: 'active' | 'used' | 'placed' }[];
+};
+
+export type AdminTitleDetails = {
+  taskId: string;
+  contentType: 'movie' | 'series';
+  minutes: number | null;
 };
 
 export const adminPlayerStages = {
