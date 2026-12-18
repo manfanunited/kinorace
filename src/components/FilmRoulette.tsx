@@ -20,6 +20,7 @@ import {
 } from '../game/wheelMovies';
 import type { FilmRouletteRequest } from '../game/filmRoulette';
 import { createManualMovie, getWheelMovieId, parseTitleLink, type CustomTitleType } from '../game/customWheelMovie';
+import { getCatalogPool } from '../game/titleCatalog';
 
 type FilmRouletteProps = {
   request: FilmRouletteRequest;
@@ -35,6 +36,7 @@ type FilmRouletteProps = {
   seriesMinutes?: 120 | 240;
   sharedSeries?: boolean;
   viewingEffects?: string[];
+  kinopoisk?: { rating: number; url: string } | null;
   onReroll: (movie: WheelMovie, reason: string) => void;
   onSelectionChange: (
     movie: WheelMovie | null,
@@ -63,11 +65,13 @@ function chooseWheelMovies(
   excludedMovieIds: string[],
   contentType: FilmRouletteRequest['contentType'],
   requestLetter?: string,
+  theme?: string,
 ) {
   const excluded = new Set(excludedMovieIds);
-  const shuffled = getRoulettePool(contentType).filter((movie) =>
-    !excluded.has(movie.imdbId) &&
-    (!requestLetter || movie.title.trim().toLocaleLowerCase('ru-RU').startsWith(requestLetter.toLocaleLowerCase('ru-RU'))),
+  const catalogue = getCatalogPool(theme, contentType, requestLetter);
+  const shuffled = (catalogue ?? getRoulettePool(contentType)).filter((movie) =>
+    !excluded.has(movie.imdbId || getWheelMovieId(movie)) &&
+    (catalogue || !requestLetter || movie.title.trim().toLocaleLowerCase('ru-RU').startsWith(requestLetter.toLocaleLowerCase('ru-RU'))),
   );
   for (let index = shuffled.length - 1; index > 0; index -= 1) {
     const swapIndex = Math.floor(Math.random() * (index + 1));
@@ -99,6 +103,7 @@ export function FilmRoulette({
   seriesMinutes,
   sharedSeries,
   viewingEffects = [],
+  kinopoisk,
   onReroll,
   onSelectionChange,
   onClose,
@@ -117,6 +122,7 @@ export function FilmRoulette({
       request.excludedMovieIds || [],
       request.contentType,
       request.selectedLetter,
+      request.theme,
     )
       .slice(0, randomSectorCount),
   );
@@ -184,7 +190,8 @@ export function FilmRoulette({
         setWinner((current) => current && getWheelMovieId(current) === getWheelMovieId(winner)
           ? {
               ...current,
-              title: getRussianTitle(current.title, typeof meta.name === 'string' ? meta.name : undefined, typeof meta.originalTitle === 'string' ? meta.originalTitle : undefined),
+              title: current.wheelId?.startsWith('catalog:') ? current.title
+                : getRussianTitle(current.title, typeof meta.name === 'string' ? meta.name : undefined, typeof meta.originalTitle === 'string' ? meta.originalTitle : undefined),
               originalTitle: typeof meta.originalTitle === 'string' ? meta.originalTitle : current.originalTitle,
               year: Number.parseInt(String(meta.year || ''), 10) || current.year,
               imdbRating: Number.isFinite(rating) ? rating : current.imdbRating,
@@ -305,11 +312,10 @@ export function FilmRoulette({
     }
 
     const winnerIndex = sectors.findIndex((movie) => getWheelMovieId(movie) === getWheelMovieId(winner));
-    const nextExcludedMovieIds = winner.imdbId
-      ? [...new Set([...excludedMovieIds, winner.imdbId])]
-      : excludedMovieIds;
-    const availableMovies = getRoulettePool(request.contentType).filter((movie) =>
-      !nextExcludedMovieIds.includes(movie.imdbId) &&
+    const nextExcludedMovieIds = [...new Set([...excludedMovieIds, winner.imdbId || getWheelMovieId(winner)])];
+    const catalogue = getCatalogPool(request.theme, request.contentType, request.selectedLetter);
+    const availableMovies = (catalogue ?? getRoulettePool(request.contentType)).filter((movie) =>
+      !nextExcludedMovieIds.includes(movie.imdbId || getWheelMovieId(movie)) &&
       !sectors.some((sector) => getWheelMovieId(sector) === getWheelMovieId(movie)),
     );
 
@@ -598,9 +604,9 @@ export function FilmRoulette({
             Продолжительность: {winner.duration || '—'}
           </p>
 
-          {(winner.posterUrl || winner.imdbId.startsWith('tt')) && (
+          {(winner.posterUrl || winner.imdbId.startsWith('tt') || kinopoisk || winner.imdbRating !== null) && (
             <div className="film-result__details">
-              <div className="film-result__poster">
+              {(winner.posterUrl || winner.imdbId.startsWith('tt')) && <div className="film-result__poster">
                 {!posterFailed ? (
                   <img
                     src={getMoviePosterUrl(winner)}
@@ -613,9 +619,9 @@ export function FilmRoulette({
                     <span>{winner.title}</span>
                   </div>
                 )}
-              </div>
-              {winner.imdbId.startsWith('tt') && <div className="film-result__ratings">
-                <a
+              </div>}
+              <div className="film-result__ratings">
+                {winner.imdbId.startsWith('tt') && <a
                   className="film-rating"
                   href={`https://www.imdb.com/title/${winner.imdbId}/`}
                   target="_blank"
@@ -624,18 +630,22 @@ export function FilmRoulette({
                 >
                   <span className="film-rating__logo film-rating__logo--imdb">IMDb</span>
                   <strong>{winner.imdbRating?.toFixed(1) ?? '—'}</strong>
-                </a>
+                </a>}
+                {!winner.imdbId && winner.imdbRating !== null && <span className="film-rating">
+                  <span className="film-rating__logo film-rating__logo--imdb">IMDb</span>
+                  <strong>{winner.imdbRating.toFixed(1)}</strong>
+                </span>}
                 <a
                   className="film-rating"
-                  href={`https://www.kinopoisk.ru/index.php?kp_query=${encodeURIComponent(winner.title)}`}
+                  href={kinopoisk?.url ?? `https://www.kinopoisk.ru/index.php?kp_query=${encodeURIComponent(winner.title)}`}
                   target="_blank"
                   rel="noreferrer"
                   aria-label={`Найти ${winner.title} на Кинопоиске`}
                 >
                   <span className="film-rating__logo film-rating__logo--kinopoisk">К</span>
-                  <strong>{winner.kinopoiskRating?.toFixed(1) ?? '—'}</strong>
+                  <strong>{(kinopoisk?.rating ?? winner.kinopoiskRating)?.toFixed(1) ?? '—'}</strong>
                 </a>
-              </div>}
+              </div>
             </div>
           )}
           {winner.sourceUrl && (
@@ -682,13 +692,21 @@ export function FilmRoulette({
     );
   }
 
+  const hasBoostNote = sectors.some((movie) => (movie.wheelWeight || 1) > 1);
+  const hasExtraChoiceBadge = Boolean(request.extraCustomCount && onSpinRequest);
+  const rouletteClassName = [
+    'film-roulette',
+    request.luckWheel && 'film-roulette--luck',
+    (hasBoostNote || hasExtraChoiceBadge) && 'film-roulette--with-effects',
+  ].filter(Boolean).join(' ');
+
   return (
     <div
       className={`film-roulette-overlay film-roulette-overlay--wheel ${request.luckWheel ? 'film-roulette-overlay--luck' : ''}`}
       role="dialog"
       aria-modal="true"
     >
-      <section className={`film-roulette ${request.luckWheel ? 'film-roulette--luck' : ''}`}>
+      <section className={rouletteClassName}>
         <div className="film-roulette__heading">
           <div className="film-roulette__heading-copy">
             <p>{request.player.name} · клетка {request.cellLabel}</p>
@@ -696,12 +714,12 @@ export function FilmRoulette({
           </div>
         </div>
 
-        {sectors.some((movie) => (movie.wheelWeight || 1) > 1) && (
+        {hasBoostNote && (
           <p className="film-wheel__boost-note">
             «Из грязи в князи»: тайтл с худшим рейтингом получает шанс ×5
           </p>
         )}
-        {request.extraCustomCount && onSpinRequest && (
+        {hasExtraChoiceBadge && (
           <EffectBadges titles={['Вершитель судеб']} />
         )}
 

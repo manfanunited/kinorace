@@ -2998,8 +2998,11 @@ button {
 }
 
 .film-roulette--luck .film-wheel {
-   --wheel-size: min(58vw, 66vh, 680px);
-   width: var(--wheel-size);
+   --wheel-base-size: min(58vw, 66vh, 680px);
+}
+
+.film-roulette--with-effects {
+   --wheel-size-reduction: 16px;
 }
 
 .luck-wheel-entry {
@@ -3152,7 +3155,8 @@ button {
 
 .film-wheel {
    position: relative;
-   --wheel-size: min(88vw, 76vh);
+   --wheel-base-size: min(88vw, 76vh);
+   --wheel-size: calc(var(--wheel-base-size) - var(--wheel-size-reduction, 0px));
    width: var(--wheel-size);
    aspect-ratio: 1;
    flex: 0 0 auto;
@@ -3538,8 +3542,7 @@ button {
       max-width: 85vw;
    }
    .film-wheel {
-      --wheel-size: min(92vw, 62vh);
-      width: var(--wheel-size);
+      --wheel-base-size: min(92vw, 62vh);
    }
    .film-wheel__label {
       font-size: 8px;
@@ -3868,7 +3871,7 @@ button {
    }
 
    .film-roulette--luck .film-wheel {
-      --wheel-size: min(82vw, 52vh, 560px);
+      --wheel-base-size: min(82vw, 52vh, 560px);
    }
 }
 

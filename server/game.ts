@@ -1085,6 +1085,7 @@ export function createGameStore(db: DatabaseSync) {
     readProfile, snapshot: (id: number) => transaction(() => { syncRace(); return snapshot(id); }), roll, move, chooseBranch, view, bonus, closeEffectNotice,
     rollEffectNotice, playerTrap, placePersonalTrap, placeBoardTrap, acknowledgeBonusLosses, completeChallenge, armTwoForOne,
     moveFromAdmin, resetPlayerCell, resetProgress, adminPlayerState, editCurrentTitle, removePlayer,
+    currentViewing: viewing.read,
     adminBonuses: bonuses.adminList, manageAdminBonus,
   };
 }

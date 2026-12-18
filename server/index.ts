@@ -6,6 +6,7 @@ import { playerIcons } from '../src/game/playerIcons.ts';
 import { loadCredentials, newToken, tokenHash, validToken } from './credentials.ts';
 import { openDatabase } from './database.ts';
 import { normalizeMovieDuration } from './duration.ts';
+import { getKinopoiskRating } from './kinopoisk.ts';
 import { createGameStore, GameConflict } from './game.ts';
 
 type Role = 'admin' | 'player';
@@ -312,6 +313,12 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     if (method === 'GET' && path === '/api/game') {
       if (!game.readProfile(id)) throw new RequestError(403, 'Сначала настрой профиль.');
       return send(response, 200, game.snapshot(id));
+    }
+    if (method === 'GET' && path === '/api/game/kinopoisk-rating') {
+      const task = game.currentViewing(id);
+      const taskId = new URL(request.url!, origin).searchParams.get('taskId');
+      const result = task?.movie && task.id === taskId ? await getKinopoiskRating(task.movie) : null;
+      return send(response, 200, { result });
     }
     if (method === 'POST' && path === '/api/game/actions') {
       const body = await readBody(request);

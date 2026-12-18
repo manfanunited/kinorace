@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FilmRoulette } from '../components/FilmRoulette';
 import { CellContentChoiceModal } from '../components/CellContentChoiceModal';
 import { FilmReviewModal } from '../components/FilmReviewModal';
@@ -10,6 +10,7 @@ import { viewingEffectTitles } from '../components/EffectBadges';
 import { fetchWheelMovieMeta } from '../game/wheelMovies';
 import { getWheelMovieId } from '../game/customWheelMovie';
 import type { OnlineGame, OnlinePlayer, OnlineViewing, ViewingAction } from '../game/online';
+import { api } from './api';
 
 type Props = {
   task: OnlineViewing;
@@ -36,6 +37,19 @@ export function OnlineViewingModal({ task, player, busy, allowReroll, error, clo
   const seriesMinutes = serialManiac || task.isFinalZone ? 240 : task.sharedDuration ?? task.duration ?? 120;
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState('');
+  const ratingKey = task.movie ? JSON.stringify([taskId, task.movie.imdbId, task.movie.sourceUrl]) : null;
+  const [kinopoisk, setKinopoisk] = useState<{ key: string; rating: number; url: string } | null>(null);
+  useEffect(() => {
+    if (!ratingKey) return;
+    let active = true;
+    api<{ result: { rating: number; url: string } | null }>(`/game/kinopoisk-rating?taskId=${encodeURIComponent(taskId)}`)
+      .then(({ result }) => {
+        if (active && result) setKinopoisk({ key: ratingKey, ...result });
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [ratingKey, taskId]);
+  const currentRating = kinopoisk?.key === ratingKey ? kinopoisk : null;
 
   async function submitLink(value: string) {
     if (busy || lookupBusy) return;
@@ -71,6 +85,7 @@ export function OnlineViewingModal({ task, player, busy, allowReroll, error, clo
         seriesMinutes={seriesMinutes}
         sharedSeries={task.sharedTitle && !serialManiac}
         viewingEffects={[...effects, ...selectionEffects]}
+        kinopoisk={currentRating}
         busy={busy}
         actionError={error}
         onClose={close}
@@ -108,6 +123,7 @@ export function OnlineViewingModal({ task, player, busy, allowReroll, error, clo
         seriesMinutes={seriesMinutes}
         sharedSeries={task.sharedTitle && !serialManiac}
         viewingEffects={selectionEffects}
+        kinopoisk={currentRating}
         busy={busy}
         actionError={error}
         onSpinRequest={async (custom) => {

@@ -12,6 +12,7 @@ import { getSpecialThemeFlow } from '../src/game/specialThemes.ts';
 import { isLuckWheelCell, usesFinalZoneRules } from '../src/game/filmRoulette.ts';
 import { createManualMovie, getWheelMovieId } from '../src/game/customWheelMovie.ts';
 import { getPlayerRank } from '../src/game/playerProgress.ts';
+import { getCatalogPool } from '../src/game/titleCatalog.ts';
 
 export class GameConflict extends Error {}
 
@@ -23,14 +24,18 @@ const lowRatedTestMovies: WheelMovie[] = [
 ];
 
 function pool(type: OnlineViewing['contentType'], theme?: string) {
+  const catalogue = getCatalogPool(theme, type);
+  if (catalogue) return catalogue;
   if (theme === themeTrapPresets['author-recommendation']) return lowRatedTestMovies;
   if (theme === themeTrapPresets['old-tape']) return wheelMovies.filter(({ year }) => year !== null && year <= 1985);
   return type === 'mixed' ? [...wheelMovies, ...wheelSeries] : type === 'series' ? wheelSeries : wheelMovies;
 }
 
 function eligibleMovies(type: OnlineViewing['contentType'], excluded: string[] = [], letter?: string, theme?: string) {
-  return pool(type, theme).filter((movie) => !excluded.includes(movie.imdbId) &&
-    (!letter || getRussianTitle(movie.title, movie.originalTitle).toLowerCase().startsWith(letter)));
+  const catalogue = getCatalogPool(theme, type, letter);
+  const candidates = catalogue ?? pool(type, theme);
+  return candidates.filter((movie) => !excluded.includes(movie.imdbId || getWheelMovieId(movie)) &&
+    (catalogue || !letter || getRussianTitle(movie.title, movie.originalTitle).toLowerCase().startsWith(letter)));
 }
 
 function wheelSectors(type: OnlineViewing['contentType'], excluded: string[] = [], letter?: string, luckWheel?: boolean, theme?: string) {
@@ -39,7 +44,7 @@ function wheelSectors(type: OnlineViewing['contentType'], excluded: string[] = [
     const other = randomInt(index + 1);
     [shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]];
   }
-  return shuffled.slice(0, luckWheel ? 19 : Math.min(20, Math.max(1, shuffled.length - 1)));
+  return shuffled.slice(0, luckWheel ? 19 : 20);
 }
 
 export function createViewingStore(db: DatabaseSync) {
@@ -67,7 +72,9 @@ export function createViewingStore(db: DatabaseSync) {
       .reduce<WheelMovie | undefined>((lowest, movie) =>
         !lowest || movie.imdbRating! < lowest.imdbRating! ? movie : lowest, undefined) : undefined;
     if (worst) {
-      sectors = [{ ...worst, wheelWeight: 5 }, ...sectors.filter(({ imdbId }) => imdbId !== worst.imdbId)]
+      const others = sectors.filter((movie) => getWheelMovieId(movie) !== getWheelMovieId(worst) &&
+        (!worst.imdbId || movie.imdbId !== worst.imdbId));
+      sectors = [{ ...worst, wheelWeight: 5 }, ...others]
         .slice(0, sectors.length);
     }
     const extraCustomCount = arbiter ? (task.luckWheel ? 2 : 1) : task.extraCustomCount;
@@ -132,7 +139,7 @@ export function createViewingStore(db: DatabaseSync) {
     const theme = trapped?.theme ?? (cellRules[key]?.theme || cell?.theme);
     if (!theme) return;
     const contentType = trapped?.contentType ?? cellRules[key]?.contentType ?? 'movie';
-    const excludedMovieIds = pool(contentType, theme).some((movie) => !excluded.includes(movie.imdbId)) ? excluded : [];
+    const excludedMovieIds = eligibleMovies(contentType, excluded, undefined, theme).length ? excluded : [];
     const specialThemeFlow = getSpecialThemeFlow(theme);
     const movie = specialThemeFlow === 'first-place' ? firstRankedMovie(playerId, position) : undefined;
     const requiresPrompt = specialThemeFlow === 'letter' || specialThemeFlow === 'own-movie' || specialThemeFlow === 'own-series';
@@ -217,7 +224,8 @@ export function createViewingStore(db: DatabaseSync) {
       if (index < 0) throw new GameConflict('Тайтл уже изменился.');
       const nextExcluded = [...new Set([...excludedMovieIds, movie.imdbId || action.movieId])];
       const replacements = eligibleMovies(task.contentType, nextExcluded, task.selectedLetter, task.theme).filter((candidate) =>
-        !sectors.some((sector) => sector.imdbId === candidate.imdbId),
+        !sectors.some((sector) => getWheelMovieId(sector) === getWheelMovieId(candidate) ||
+          (sector.imdbId && sector.imdbId === candidate.imdbId)),
       );
       const nextSectors = [...sectors];
       if (replacements.length) nextSectors[index] = replacements[randomInt(replacements.length)];
@@ -244,7 +252,8 @@ export function createViewingStore(db: DatabaseSync) {
           entries.some(({ contentType }) => task.contentType !== 'mixed' && contentType !== task.contentType)) {
           throw new GameConflict('Добавь свой вариант подходящего типа.');
         }
-        const seen = new Set([...sectors.map(getWheelMovieId), ...(task.excludedMovieIds ?? [])]);
+        const seen = new Set([...sectors.flatMap((movie) => [getWheelMovieId(movie), movie.imdbId].filter(Boolean)),
+          ...(task.excludedMovieIds ?? [])]);
         const customs = entries.map((entry, customSlot) => {
           const custom = createManualMovie(entry.title, entry.contentType, entry.sourceUrl || '');
           if (!custom.title || (entry.sourceUrl && !custom.sourceUrl)) {

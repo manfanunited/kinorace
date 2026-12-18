@@ -39,6 +39,7 @@ import { SharedWatchInviteModal } from './components/SharedWatchInviteModal';
 import type { FilmRouletteRequest } from './game/filmRoulette';
 import { usesFinalZoneRules } from './game/filmRoulette';
 import { fetchWheelMovieMeta, formatMovieDuration, getRussianTitle, wheelMovies, wheelSeries, type WheelMovie } from './game/wheelMovies';
+import { getCatalogPool } from './game/titleCatalog';
 import { canStealBonus, gameBonuses, getTriggeredDisorientation, togetherTrapId, type BonusRouletteRequest, type GameBonus } from './game/bonuses';
 import { EffectResultModal } from './components/EffectResultModal';
 import { BonusChallengeModal } from './components/BonusChallengeModal';
@@ -364,18 +365,19 @@ export default function App() {
       appendGameHistory(setHistory, `${player.name}: «Вершитель судеб» добавил ${customCount} личный вариант в следующее тематическое колесо «${request.theme}»`);
       return { ...request, extraCustomCount: customCount as 1 | 2 };
     }
-    const pool = request.contentType === 'series'
+    const catalogue = getCatalogPool(request.theme, request.contentType, request.selectedLetter);
+    const pool = catalogue ?? (request.contentType === 'series'
       ? wheelSeries
       : request.contentType === 'mixed'
         ? [...wheelMovies, ...wheelSeries]
-        : wheelMovies;
-    const rated = pool;
-    const lowestRating = Math.min(...rated.map((movie) => movie.imdbRating ?? 0));
-    const worst = rated.find((movie) => (movie.imdbRating ?? 0) === lowestRating);
+        : wheelMovies);
+    const rated = pool.filter((movie) => movie.imdbRating !== null);
+    const lowestRating = Math.min(...rated.map((movie) => movie.imdbRating!));
+    const worst = rated.find((movie) => movie.imdbRating === lowestRating);
     if (!worst) return request;
-    const otherSectors = [...pool].filter((movie) => movie.imdbId !== worst.imdbId)
+    const otherSectors = [...pool].filter((movie) => movie !== worst && (!worst.imdbId || movie.imdbId !== worst.imdbId))
       .sort(() => Math.random() - 0.5)
-      .slice(0, request.luckWheel ? (arbiter ? 13 : 14) : 15);
+      .slice(0, request.luckWheel ? (arbiter ? 17 : 18) : 19);
     const sectors = [
       { ...worst, wheelWeight: 5 },
       ...otherSectors,

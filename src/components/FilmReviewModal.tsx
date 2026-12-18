@@ -20,6 +20,7 @@ type FilmReviewModalProps = {
   seriesMinutes?: 120 | 240;
   sharedSeries?: boolean;
   viewingEffects?: string[];
+  kinopoisk?: { rating: number; url: string } | null;
   onClose: () => void;
   onNotWatched: () => void;
   onSubmit: (
@@ -30,7 +31,7 @@ type FilmReviewModalProps = {
   ) => void;
 };
 
-export function FilmReviewModal({ movie, contentType = 'movie', allowLongDurationChoice = false, allowSkip = true, busy = false, actionError, seriesMinutes, sharedSeries, viewingEffects = [], onClose, onNotWatched, onSubmit }: FilmReviewModalProps) {
+export function FilmReviewModal({ movie, contentType = 'movie', allowLongDurationChoice = false, allowSkip = true, busy = false, actionError, seriesMinutes, sharedSeries, viewingEffects = [], kinopoisk, onClose, onNotWatched, onSubmit }: FilmReviewModalProps) {
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState<number | null>(null);
   const [review, setReview] = useState('');
@@ -55,7 +56,8 @@ export function FilmReviewModal({ movie, contentType = 'movie', allowLongDuratio
         const value = Number.parseFloat(String(meta.imdbRating || ''));
         setMovieData((current) => ({
           ...current,
-          title: getRussianTitle(current.title, typeof meta.name === 'string' ? meta.name : undefined, typeof meta.originalTitle === 'string' ? meta.originalTitle : undefined),
+          title: current.wheelId?.startsWith('catalog:') ? current.title
+            : getRussianTitle(current.title, typeof meta.name === 'string' ? meta.name : undefined, typeof meta.originalTitle === 'string' ? meta.originalTitle : undefined),
           originalTitle: typeof meta.originalTitle === 'string' ? meta.originalTitle : current.originalTitle,
           year: Number.parseInt(String(meta.year || ''), 10) || current.year,
           imdbRating: Number.isFinite(value) ? value : current.imdbRating,
@@ -125,8 +127,8 @@ export function FilmReviewModal({ movie, contentType = 'movie', allowLongDuratio
           </a>
         )}
 
-        {movie.imdbId.startsWith('tt') && <div className="film-result__ratings">
-          <a
+        {(movie.imdbId.startsWith('tt') || kinopoisk || movieData.imdbRating !== null) && <div className="film-result__ratings">
+          {movie.imdbId.startsWith('tt') && <a
             className="film-rating"
             href={`https://www.imdb.com/title/${movie.imdbId}/`}
             target="_blank"
@@ -135,16 +137,20 @@ export function FilmReviewModal({ movie, contentType = 'movie', allowLongDuratio
           >
             <span className="film-rating__logo film-rating__logo--imdb">IMDb</span>
             <strong>{movieData.imdbRating?.toFixed(1) ?? '—'}</strong>
-          </a>
+          </a>}
+          {!movie.imdbId && movieData.imdbRating !== null && <span className="film-rating">
+            <span className="film-rating__logo film-rating__logo--imdb">IMDb</span>
+            <strong>{movieData.imdbRating.toFixed(1)}</strong>
+          </span>}
           <a
             className="film-rating"
-            href={`https://www.kinopoisk.ru/index.php?kp_query=${encodeURIComponent(movie.title)}`}
+            href={kinopoisk?.url ?? `https://www.kinopoisk.ru/index.php?kp_query=${encodeURIComponent(movie.title)}`}
             target="_blank"
             rel="noreferrer"
             aria-label={`Найти ${movie.title} на Кинопоиске`}
           >
             <span className="film-rating__logo film-rating__logo--kinopoisk">К</span>
-            <strong>{movie.kinopoiskRating?.toFixed(1) ?? '—'}</strong>
+            <strong>{(kinopoisk?.rating ?? movie.kinopoiskRating)?.toFixed(1) ?? '—'}</strong>
           </a>
         </div>}
 
