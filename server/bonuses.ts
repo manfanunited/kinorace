@@ -45,6 +45,7 @@ type PersonalTrap = {
 type LandingMovement = {
   kind?: 'repulsion' | 'magnet'; position: BoardPosition; steps: MovementStep[];
   rollId: string; excluded: string[]; kinoVid: boolean; ownerName?: string;
+  countedSteps?: number;
 };
 type LandingNotice = LandingMovement | {
   kind: 'slime'; kinoVid: boolean; magnet?: { message: string; movement: LandingMovement };

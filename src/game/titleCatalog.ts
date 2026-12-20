@@ -1,5 +1,6 @@
 import type { CellContentType } from './cellRules.ts';
 import { titleCatalog } from './titleCatalogData.ts';
+import { trapTitlePools } from './trapTitlePools.ts';
 import type { WheelMovie } from './wheelMovies.ts';
 
 type CatalogRow = [
@@ -21,10 +22,13 @@ export type TitleCatalog = Record<string, {
   entries: CatalogRow[];
 }>;
 
-const byTheme = new Map(Object.values(titleCatalog).map((group) => [group.theme, group.entries]));
+const byTheme = new Map([
+  ...Object.values(titleCatalog).map(({ theme, entries }) => [theme, entries] as const),
+  ...Object.entries(trapTitlePools),
+]);
 
 export function getCatalogPool(theme: string | undefined, type: CellContentType | undefined, letter?: string): WheelMovie[] | undefined {
-  const rows = theme ? byTheme.get(theme) : undefined;
+  const rows = theme ? byTheme.get(theme) ?? byTheme.get(theme.replace('IMDB', 'IMDb')) : undefined;
   if (!rows?.length) return undefined;
   const selected = letter?.toLocaleUpperCase('ru-RU');
   return rows.filter(([title, , contentType, , , , , bucket]) =>

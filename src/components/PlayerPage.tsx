@@ -94,7 +94,8 @@ export function PlayerPage({
   const [activeTab, setActiveTab] = useState<ProfileTab>('history');
   const playerHistory = player
     ? history
-        .filter((entry) => entry.message.startsWith(`${player.name} `) || entry.message.startsWith(`${player.name}:`))
+        .filter((entry) => entry.playerId !== undefined ? entry.playerId === player.id
+          : entry.message.startsWith(`${player.name} `) || entry.message.startsWith(`${player.name}:`))
         .slice()
         .reverse()
     : [];

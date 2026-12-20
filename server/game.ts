@@ -34,7 +34,7 @@ type RollRow = DiceRow & RollModifiers & {
   halted: number;
   disorientation_values: string | null;
 };
-type HistoryRow = DiceRow & RollModifiers & { name: string; completed_at: string; cell_label: string; steps_moved: number; reverse: number };
+type HistoryRow = DiceRow & RollModifiers & { player_id: number; name: string; completed_at: string; cell_label: string; steps_moved: number; reverse: number };
 const maxPosition = boardCells.at(-1)!.id;
 const dailyLimit = 2;
 const togetherNotice = 'Кое-кому ты очень понравился';
@@ -80,7 +80,7 @@ export function createGameStore(db: DatabaseSync) {
   `);
   const lastMoveQuery = db.prepare('SELECT id FROM rolls WHERE player_id = ? AND completed_at IS NOT NULL ORDER BY completed_at DESC, rowid DESC LIMIT 1');
   const historyQuery = db.prepare(`
-    SELECT players.name, rolls.value, rolls.second_value, rolls.completed_at, rolls.cell_label, rolls.steps_moved, rolls.reverse, rolls.modifier, rolls.modifier_details
+    SELECT rolls.player_id, players.name, rolls.value, rolls.second_value, rolls.completed_at, rolls.cell_label, rolls.steps_moved, rolls.reverse, rolls.modifier, rolls.modifier_details
     FROM rolls JOIN players ON players.id = rolls.player_id
     WHERE rolls.completed_at IS NOT NULL ORDER BY rolls.completed_at, rolls.rowid
   `);
@@ -130,6 +130,7 @@ export function createGameStore(db: DatabaseSync) {
     players.forEach((participant) => bonuses.addToProfile(participant, now));
     const history = (historyQuery.all() as HistoryRow[]).flatMap((row) => [
       {
+        playerId: row.player_id,
         message: `${row.name} бросил кубик${row.reverse ? ' назад' : ''}${rollModifiers(row)
           .map(({ value, label }) => ` · ${value > 0 ? '+' : ''}${value} от «${label}»`).join('')}`,
         createdAt: row.completed_at,
@@ -137,13 +138,20 @@ export function createGameStore(db: DatabaseSync) {
         diceValues: diceValues(row),
       },
       {
-        message: `${row.name} сделал ход (${row.steps_moved} шагов${row.reverse || row.value + (row.second_value ?? 0) + row.modifier < 0 ? ' назад' : ''}). Остановка: ${row.cell_label}.`,
+        playerId: row.player_id,
+        message: row.reverse || row.value + (row.second_value ?? 0) + row.modifier < 0
+          ? `${row.name}: ход назад. Шагов: ${row.steps_moved}. Остановка: ${row.cell_label}.`
+          : `${row.name} сделал ход (${row.steps_moved} шагов). Остановка: ${row.cell_label}.`,
         createdAt: row.completed_at,
       },
     ]);
     const events = db.prepare('SELECT player_id, message, created_at, watched_movie FROM player_events ORDER BY id').all();
     for (const event of events) {
-      history.push({ message: String(event.message), createdAt: String(event.created_at) });
+      history.push({
+        playerId: event.player_id === null ? undefined : Number(event.player_id),
+        message: String(event.message),
+        createdAt: String(event.created_at),
+      });
       if (event.watched_movie) {
         const owner = players.find((item) => item.id === event.player_id);
         if (owner) (owner.watchedMovies ??= []).push(JSON.parse(String(event.watched_movie)) as WatchedMovie);
@@ -423,10 +431,11 @@ export function createGameStore(db: DatabaseSync) {
       const landing = chainedMagnet ? position : applyStepwalkers(player, position);
       savePosition(id, landing);
       fog.revealMovement(player, steps);
-      db.prepare('UPDATE rolls SET cell_label = ? WHERE player_id = ? AND id = ?')
-        .run(positionLabel(landing), id, rollId);
-      if (repelled) bonuses.record(player, `«Отталкиватель» отбросил маркер назад. Остановка: ${positionLabel(position)}.`, new Date().toISOString());
-      else bonuses.record(player, `попал под магнит игрока ${sequence.ownerName} и притянулся на клетку ${positionLabel(position)}.`, new Date().toISOString());
+      const effect = repelled ? 'Отталкиватель' : 'Односторонний магнит';
+      const owner = sequence.ownerName ? ` игрока ${sequence.ownerName}` : '';
+      bonuses.record(player,
+        `Ход назад из-за эффекта «${effect}»${owner}. Шагов: ${sequence.countedSteps ?? steps.length}. Остановка: ${positionLabel(landing)}.`,
+        new Date().toISOString());
       if (!chainedMagnet) finishLanding(player, rollId, landing, excluded, kinoVid);
       return { game: snapshot(id), steps };
     });
@@ -585,6 +594,7 @@ export function createGameStore(db: DatabaseSync) {
         const message = `Сработал «Отталкиватель» игрока ${repelled.owner}. Назад на ${distance} ${distance === 1 ? 'клетку' : 'клетки'}.`;
         bonuses.prepareLandingNotice(id, 'Вас оттолкнули', message, {
           rollId, excluded, position: repelled.position, steps: repelled.steps, kinoVid: Boolean(roll.kino_vid),
+          countedSteps: distance, ownerName: repelled.owner,
         });
       } else if (!magnet) {
         finishLanding(player, rollId, landing, excluded, Boolean(roll.kino_vid));
@@ -684,7 +694,8 @@ export function createGameStore(db: DatabaseSync) {
       db.prepare('UPDATE players SET move_revision = ? WHERE id = ?').run(randomUUID(), id);
     }
     bonuses.consume(player, awardId,
-      `«Кое-что забыл» сработал ${fromAdmin ? 'после выдачи администратором' : 'после колеса приколов'}. Шагов назад: ${steps.length}. Остановка: ${positionLabel(landing ?? player)}. Просмотр не назначен.`);
+      `«Кое-что забыл» сработал ${fromAdmin ? 'после выдачи администратором' : 'после колеса приколов'}. Просмотр не назначен.`);
+    bonuses.record(player, `Ход назад из-за эффекта «Кое-что забыл». Шагов: ${steps.length}. Остановка: ${positionLabel(landing ?? start)}.`, new Date().toISOString());
     return steps;
   }
 

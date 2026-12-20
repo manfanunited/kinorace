@@ -45,7 +45,7 @@ import { EffectResultModal } from './components/EffectResultModal';
 import { BonusChallengeModal } from './components/BonusChallengeModal';
 import { BonusTargetModal } from './components/BonusTargetModal';
 import { TrapPlacementPanel } from './components/TrapPlacementPanel';
-import { conflictsWithBoardTrap, getGmtPlus5DayKey, getGmtPlus5HoldOnWindow, initialGameEffectState } from './game/effectState';
+import { conflictsWithBoardTrap, getGmtPlus5DayKey, getGmtPlus5HoldOnWindow, initialGameEffectState, themeTrapPresets } from './game/effectState';
 import type { BoardTrap } from './game/effectState';
 import { cellRules } from './game/cellRules';
 import { getSpecialThemeFlow } from './game/specialThemes';
@@ -109,9 +109,10 @@ function getPlayerCellKey(player: Player) {
   return player.routePosition ? `route:${player.routePosition}` : `board:${player.position}`;
 }
 
-function getPositionThreeCellsBack(player: Player): Partial<Player> {
+function getPositionThreeCellsBack(player: Player) {
   let position = { ...player };
-  for (let step = 0; step < 3; step += 1) {
+  let steps = 0;
+  for (; steps < 3 && (position.position > 0 || position.routePosition); steps += 1) {
     if (position.routePosition) {
       const penalty = penaltyConfigs.find((item) => item.route.includes(position.routePosition!));
       if (penalty) {
@@ -134,11 +135,14 @@ function getPositionThreeCellsBack(player: Player): Partial<Player> {
     position = { ...position, position: Math.max(0, position.position - 1), routePosition: undefined, penaltyRouteId: undefined, branchId: undefined, branchKind: undefined };
   }
   return {
-    position: position.position,
-    branchId: position.branchId,
-    branchKind: position.branchKind,
-    routePosition: position.routePosition,
-    penaltyRouteId: position.penaltyRouteId,
+    steps,
+    destination: {
+      position: position.position,
+      branchId: position.branchId,
+      branchKind: position.branchKind,
+      routePosition: position.routePosition,
+      penaltyRouteId: position.penaltyRouteId,
+    },
   };
 }
 
@@ -920,7 +924,7 @@ export default function App() {
     );
     const waitingBonus = waitingPlayer?.activeBonuses?.find((bonus) => bonus.effectId === 'forgot-something');
     if (!waitingPlayer || !waitingBonus) return;
-    const destination = getPositionThreeCellsBack(waitingPlayer);
+    const { destination, steps } = getPositionThreeCellsBack(waitingPlayer);
     setPlayers((current) => current.map((player) =>
       player.id === waitingPlayer.id && player.activeBonuses?.some((bonus) => bonus.id === waitingBonus.id)
         ? {
@@ -932,7 +936,7 @@ export default function App() {
         : player,
     ));
     const label = destination.routePosition ? getRouteCellLabel(destination.routePosition) : destination.position;
-    appendGameHistory(setHistory, `${waitingPlayer.name}: «${waitingBonus.title}» сработал после восстановления сохранения. Остановка: ${label}. Просмотр не назначен.`);
+    appendGameHistory(setHistory, `${waitingPlayer.name}: ход назад из-за эффекта «${waitingBonus.title}». Шагов: ${steps}. Остановка: ${label}. Просмотр не назначен.`);
   }, [isMoving, diceOpen, skipContext, filmRoulette, cellChoiceRequest, specialThemePrompt, pendingMovie, youtubeRequest, bonusRoulette, bonusChallenge, queuedCellRequests, players, setPlayers, setHistory]);
 
   const playerPage = tab.startsWith('player/')
@@ -1392,13 +1396,13 @@ export default function App() {
       setEffectResult({ title: bonus.title, message: outcome, onContinue: continueAfterBonusWheel });
       return;
     } else if (bonus.id === 'forgot-something') {
-      const position = getPositionThreeCellsBack(player);
+      const { destination: position, steps } = getPositionThreeCellsBack(player);
       setPlayers((current) => current.map((item) => item.id === player.id
         ? { ...item, ...position, appliedBonuses: [...(item.appliedBonuses || []), awardedBonus] }
         : item,
       ));
       const label = position.routePosition ? getRouteCellLabel(position.routePosition) : position.position;
-      appendGameHistory(setHistory, `${player.name}: «${bonus.title}» сработал после колеса приколов. Остановка: ${label}. Просмотр не назначен.`);
+      appendGameHistory(setHistory, `${player.name}: ход назад из-за эффекта «${bonus.title}». Шагов: ${steps}. Остановка: ${label}. Просмотр не назначен.`);
     } else if (['word-eater', 'kino-encyclopedia', 'adults-section', 'doesnt-add-up'].includes(bonus.id)) {
       setPlayers((current) => current.map((item) => item.id === player.id
         ? { ...item, activeBonuses: [...(item.activeBonuses || []), awardedBonus] }
@@ -1617,8 +1621,7 @@ export default function App() {
     }
     const now = new Date().toISOString();
     let themeOverride = trapPlacement.selectedTheme;
-    if (effectId === 'author-recommendation') themeOverride = 'Фильмы с оценкой ниже 5 по IMDB';
-    if (effectId === 'old-tape') themeOverride = 'Фильмы 1985-ого года и ранее';
+    if (effectId === 'author-recommendation' || effectId === 'old-tape') themeOverride = themeTrapPresets[effectId];
     const traps = trapPlacement.selectedCells.map((cellKey, index): BoardTrap => ({
       id: `${effectId}-${owner.id}-${Date.now()}-${index}`,
       effectId,

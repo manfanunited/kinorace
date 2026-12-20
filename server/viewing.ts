@@ -6,7 +6,6 @@ import { branchToChoose, type BoardPosition } from '../src/game/forwardMovement.
 import { boardCells, getRouteCellLabel, routeCells, type WatchedMovie } from '../src/game/model.ts';
 import type { OnlinePlayer, OnlineViewing, ViewingAction } from '../src/game/online.ts';
 import { getRussianTitle, wheelMovies, wheelSeries, type WheelMovie } from '../src/game/wheelMovies.ts';
-import { themeTrapPresets } from '../src/game/effectState.ts';
 import type { TrappedTheme } from './boardTraps.ts';
 import { getSpecialThemeFlow } from '../src/game/specialThemes.ts';
 import { isLuckWheelCell, usesFinalZoneRules } from '../src/game/filmRoulette.ts';
@@ -16,18 +15,9 @@ import { getCatalogPool } from '../src/game/titleCatalog.ts';
 
 export class GameConflict extends Error {}
 
-const lowRatedTestMovies: WheelMovie[] = [
-  { imdbId: 'tt0185183', title: 'Поле битвы: Земля', originalTitle: 'Battlefield Earth', year: 2000, imdbRating: 2.5, kinopoiskRating: null },
-  { imdbId: 'tt0368226', title: 'Комната', originalTitle: 'The Room', year: 2003, imdbRating: 3.6, kinopoiskRating: null },
-  { imdbId: 'tt0327554', title: 'Женщина-кошка', originalTitle: 'Catwoman', year: 2004, imdbRating: 3.5, kinopoiskRating: null },
-  { imdbId: 'tt1098327', title: 'Драконий жемчуг: Эволюция', originalTitle: 'Dragonball: Evolution', year: 2009, imdbRating: 2.5, kinopoiskRating: null },
-];
-
 function pool(type: OnlineViewing['contentType'], theme?: string) {
   const catalogue = getCatalogPool(theme, type);
   if (catalogue) return catalogue;
-  if (theme === themeTrapPresets['author-recommendation']) return lowRatedTestMovies;
-  if (theme === themeTrapPresets['old-tape']) return wheelMovies.filter(({ year }) => year !== null && year <= 1985);
   return type === 'mixed' ? [...wheelMovies, ...wheelSeries] : type === 'series' ? wheelSeries : wheelMovies;
 }
 

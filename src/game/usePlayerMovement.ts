@@ -454,13 +454,21 @@ export function usePlayerMovement({
       ));
       appendGameHistory(setHistory, `${movingPlayer.name}: «Шагоходы» сработали на входе в штрафной круг ${penaltyAtLanding.id} и отменили вход`);
     }
+    appendGameHistory(
+      setHistory,
+      `${movingPlayer.name} ${direction === 'backward' ? 'вернулся назад на' : 'переместился на'} ${stepsMoved} шаг(ов), остановился на ${
+        current.routePosition
+          ? getRouteCellLabel(current.routePosition)
+          : `клетке ${current.position}`
+      }`,
+    );
     if (!current.routePosition) {
       const repellerOwner = players.find((player) => player.id !== movingPlayer.id
         && !player.routePosition
         && (player.activeBonuses || []).some((bonus) => bonus.effectId === 'repeller')
         && (current.position === player.position || current.position === player.position - 1));
       if (repellerOwner) {
-        const distance = current.position === repellerOwner.position ? 2 : 1;
+        const distance = Math.min(current.position, current.position === repellerOwner.position ? 2 : 1);
         const repeller = repellerOwner.activeBonuses?.find((bonus) => bonus.effectId === 'repeller');
         current = { ...current, position: Math.max(0, current.position - distance), branchId: undefined, branchKind: undefined, routePosition: undefined, penaltyRouteId: undefined };
         await moveStep(current);
@@ -470,6 +478,7 @@ export function usePlayerMovement({
             : player,
           ));
           appendGameHistory(setHistory, `${repellerOwner.name}: «Отталкиватель» сработал против ${movingPlayer.name}, отбросив его на ${distance} клет${distance === 1 ? 'ку' : 'ки'} назад`);
+          appendGameHistory(setHistory, `${movingPlayer.name}: ход назад из-за эффекта «Отталкиватель». Шагов: ${distance}. Остановка: ${current.position}.`);
         }
       }
     }
@@ -489,24 +498,19 @@ export function usePlayerMovement({
       return currentIndex > magnetIndex && currentIndex - magnetIndex <= 2;
     });
     if (magnet) {
+      const distance = getBackwardSteps(current, 2, false).findIndex(({ position, routePosition }) =>
+        magnet.cellKey === (routePosition ? `route:${routePosition}` : `board:${position}`)) + 1;
       if (magnet.cellKey.startsWith('board:')) {
         current = { ...current, position: Number(magnet.cellKey.slice('board:'.length)), branchId: undefined, branchKind: undefined, routePosition: undefined, penaltyRouteId: undefined };
       } else {
         current = { ...current, routePosition: magnet.cellKey.slice('route:'.length) };
       }
       await moveStep(current);
-      appendGameHistory(setHistory, `${movingPlayer.name} попал под магнит игрока ${players.find((player) => player.id === magnet.ownerPlayerId)?.name || 'неизвестного игрока'} и притянулся на ${magnet.cellKey}`);
+      const owner = players.find((player) => player.id === magnet.ownerPlayerId)?.name || 'неизвестного игрока';
+      const stop = current.routePosition ? getRouteCellLabel(current.routePosition) : current.position;
+      appendGameHistory(setHistory, `${movingPlayer.name}: ход назад из-за магнита игрока ${owner}. Шагов: ${distance}. Остановка: ${stop}.`);
       consumedTrapId = magnet.id;
     }
-
-    appendGameHistory(
-      setHistory,
-      `${movingPlayer.name} ${direction === 'backward' ? 'вернулся назад на' : 'переместился на'} ${stepsMoved} шаг(ов), остановился на ${
-        current.routePosition
-          ? getRouteCellLabel(current.routePosition)
-          : `клетке ${current.position}`
-      }`,
-    );
 
     const finalCell = current.routePosition
       ? routeCells.find((cell) => cell.id === current.routePosition)

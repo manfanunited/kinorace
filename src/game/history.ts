@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from 'react';
 export type GameHistoryEntry = {
   message: string;
   createdAt: string;
+  playerId?: number;
   type?: 'dice-roll';
   diceValues?: number[];
 };
