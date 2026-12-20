@@ -193,7 +193,8 @@ export function FilmRoulette({
               title: current.wheelId?.startsWith('catalog:') ? current.title
                 : getRussianTitle(current.title, typeof meta.name === 'string' ? meta.name : undefined, typeof meta.originalTitle === 'string' ? meta.originalTitle : undefined),
               originalTitle: typeof meta.originalTitle === 'string' ? meta.originalTitle : current.originalTitle,
-              year: Number.parseInt(String(meta.year || ''), 10) || current.year,
+              year: current.wheelId?.startsWith('catalog:') && current.year !== null
+                ? current.year : Number.parseInt(String(meta.year || ''), 10) || current.year,
               imdbRating: Number.isFinite(rating) ? rating : current.imdbRating,
               duration: current.adminEditedDuration ? current.duration : formatMovieDuration(meta.runtime) || current.duration,
               posterUrl: typeof meta.poster === 'string' ? meta.poster : current.posterUrl,
