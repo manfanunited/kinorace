@@ -100,6 +100,10 @@ function resolve(entry) {
 const report = [];
 const code = [];
 for (const group of source) {
+  if (group.theme === 'Союзмультфильм') {
+    code.push(`  ${JSON.stringify(group.key)}: { theme: ${JSON.stringify(group.theme)}, contentType: ${JSON.stringify(group.contentType)}, entries: soyuzmultfilmEntries },`);
+    continue;
+  }
   const entries = group.entries.map((entry, index) => {
     const { id, candidates } = resolve(entry);
     const match = id ? titles.get(id) : null;
@@ -117,6 +121,6 @@ for (const group of source) {
 }
 
 await writeFile(outputFile, `// Generated from the owner's Word catalogue by scripts/build-title-catalog.mjs.\n`
-  + `import type { TitleCatalog } from './titleCatalog.ts';\n\nexport const titleCatalog: TitleCatalog = {\n${code.join('\n')}\n};\n`);
+  + `import type { TitleCatalog } from './titleCatalog.ts';\nimport { soyuzmultfilmEntries } from './soyuzmultfilm.ts';\n\nexport const titleCatalog: TitleCatalog = {\n${code.join('\n')}\n};\n`);
 await writeFile(reportFile, JSON.stringify(report, null, 2));
 console.log(`${source.length} cells, ${source.reduce((n, group) => n + group.entries.length, 0)} entries, ${report.length} uncertain IMDb matches`);

@@ -601,7 +601,7 @@ export function FilmRoulette({
             </p>
           )}
           <p className="film-result__duration">
-            Продолжительность: {winner.duration || '—'}
+            Продолжительность: {(!winner.adminEditedDuration && winner.durationLabel) || winner.duration || '—'}
           </p>
 
           {(winner.posterUrl || winner.imdbId.startsWith('tt') || kinopoisk || winner.imdbRating !== null) && (

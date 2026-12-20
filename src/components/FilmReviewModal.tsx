@@ -97,7 +97,7 @@ export function FilmReviewModal({ movie, contentType = 'movie', allowLongDuratio
         </div>
         <h1>{movieData.title}{movieData.year ? `, ${movieData.year}` : ''}</h1>
         <p className="film-result__duration">
-          Продолжительность: {movieData.duration || '—'}
+          Продолжительность: {(!movie.adminEditedDuration && movie.durationLabel) || movieData.duration || '—'}
         </p>
         <EffectBadges titles={viewingEffects.filter((title) => !seriesMinutes || title !== seriesDiscountTitle)} />
         {movieData.originalTitle !== movieData.title && <p className="film-result__year">{movieData.originalTitle}</p>}

@@ -12,6 +12,7 @@ type CatalogRow = [
   originalTitle: string | null,
   letter: string | null,
   wheelId: string,
+  durationLabel?: string,
 ];
 
 export type TitleCatalog = Record<string, {
@@ -29,7 +30,7 @@ export function getCatalogPool(theme: string | undefined, type: CellContentType 
   return rows.filter(([title, , contentType, , , , , bucket]) =>
     (!type || type === 'mixed' || type === contentType) &&
     (!selected || (bucket ? bucket === selected : title.trim().toLocaleUpperCase('ru-RU').startsWith(selected))),
-  ).map(([title, year, contentType, imdbId, imdbRating, runtime, originalTitle, , wheelId]) => ({
+  ).map(([title, year, contentType, imdbId, imdbRating, runtime, originalTitle, , wheelId, durationLabel]) => ({
     title,
     year,
     contentType,
@@ -38,6 +39,7 @@ export function getCatalogPool(theme: string | undefined, type: CellContentType 
     originalTitle: originalTitle ?? title,
     kinopoiskRating: null,
     duration: runtime ? `${String(Math.floor(runtime / 60)).padStart(2, '0')}:${String(runtime % 60).padStart(2, '0')}:00` : undefined,
+    durationLabel,
     wheelId,
   }));
 }
