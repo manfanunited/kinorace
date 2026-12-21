@@ -4,7 +4,7 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-  if (!Number.isInteger(version) || version < 0 || version > 28) {
+  if (!Number.isInteger(version) || version < 0 || version > 29) {
     db.close();
     throw new Error('Неподдерживаемая версия базы.');
   }
@@ -468,6 +468,14 @@ export function openDatabase(path: string) {
       ) STRICT;
       CREATE INDEX forced_watches_host ON forced_watches(host_id);
       PRAGMA user_version = 28;
+      COMMIT;
+    `);
+  }
+  if (version < 29) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE shared_watches ADD COLUMN started_at TEXT;
+      PRAGMA user_version = 29;
       COMMIT;
     `);
   }

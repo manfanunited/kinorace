@@ -18,6 +18,7 @@ import { withinTogetherRange } from '../src/game/togetherTrap.ts';
 import { createManualMovie, getWheelMovieId } from '../src/game/customWheelMovie.ts';
 import type { LuckWheelEntry } from '../src/game/online.ts';
 import { getRussianTitle, wheelMovies, wheelSeries, type WheelMovie } from '../src/game/wheelMovies.ts';
+import type { GameHistoryEntry } from '../src/game/history.ts';
 export { GameConflict } from './viewing.ts';
 
 type PlayerRow = Pick<OnlinePlayer, 'id' | 'name' | 'color' | 'icon' | 'position'> & { route_state: string };
@@ -128,7 +129,7 @@ export function createGameStore(db: DatabaseSync) {
     if (!player) throw new GameConflict('Сначала настрой профиль.');
     const now = new Date();
     players.forEach((participant) => bonuses.addToProfile(participant, now));
-    const history = (historyQuery.all() as HistoryRow[]).flatMap((row) => [
+    const history: GameHistoryEntry[] = (historyQuery.all() as HistoryRow[]).flatMap((row) => [
       {
         playerId: row.player_id,
         message: `${row.name} бросил кубик${row.reverse ? ' назад' : ''}${rollModifiers(row)
@@ -147,14 +148,16 @@ export function createGameStore(db: DatabaseSync) {
     ]);
     const events = db.prepare('SELECT player_id, message, created_at, watched_movie FROM player_events ORDER BY id').all();
     for (const event of events) {
+      const watchedMovie = event.watched_movie ? JSON.parse(String(event.watched_movie)) as WatchedMovie : undefined;
       history.push({
         playerId: event.player_id === null ? undefined : Number(event.player_id),
         message: String(event.message),
         createdAt: String(event.created_at),
+        type: watchedMovie?.skipped ? 'title-skip' : undefined,
       });
-      if (event.watched_movie) {
+      if (watchedMovie) {
         const owner = players.find((item) => item.id === event.player_id);
-        if (owner) (owner.watchedMovies ??= []).push(JSON.parse(String(event.watched_movie)) as WatchedMovie);
+        if (owner) (owner.watchedMovies ??= []).push(watchedMovie);
       }
     }
     history.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -665,12 +668,13 @@ export function createGameStore(db: DatabaseSync) {
       if (group) {
         if (action.type === 'view-skip') shared.leave(id);
         else if (action.type === 'view-review') shared.review(id, group.id);
-        else if (group.host_id === id) {
+        else {
           const task = viewing.read(id);
-          if (task && (task.movie !== undefined || group.movie) &&
+          if (group.host_id === id && task && (task.movie !== undefined || group.movie) &&
             ['view-spin', 'view-reroll', 'view-undo-reroll', 'view-link', 'view-duration', 'view-letter'].includes(action.type)) {
             shared.publish(group, task);
           }
+          if (task?.watching && !before?.watching) shared.recordStart(group.id, task);
         }
       }
       return snapshot(id);

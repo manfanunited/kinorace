@@ -674,7 +674,11 @@ button {
 }
 
 .token.token-moving {
-   animation: token-hop 0.65s ease-in-out both;
+   animation: token-hop 0.38s ease-in-out both;
+}
+
+.token.token-moving--alternate {
+   animation-name: token-hop-alternate;
 }
 
 /* Спиральное движение не должно подпрыгивать */
@@ -684,6 +688,15 @@ button {
 }
 
 @keyframes token-hop {
+   0%, 100% {
+      translate: 0 0;
+   }
+   50% {
+      translate: 0 -12px;
+   }
+}
+
+@keyframes token-hop-alternate {
    0%, 100% {
       translate: 0 0;
    }
@@ -980,6 +993,13 @@ button {
    display: flex;
    justify-content: center;
    gap: 12px;
+}
+
+.shared-watch-invite__note {
+   max-width: 440px;
+   margin: 0 auto 16px;
+   text-align: center;
+   line-height: 1.5;
 }
 
 .shared-watch-invite__actions .branch-choice__option {

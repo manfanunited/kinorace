@@ -328,7 +328,7 @@ export function createViewingStore(db: DatabaseSync) {
       contentType: 'youtube', skipped: true, watchedAt,
     };
     db.prepare('INSERT INTO player_events (player_id, message, created_at, watched_movie) VALUES (?, ?, ?, ?)')
-      .run(player.id, `${player.name} не посмотрел «${title}». Пропуск тайтла.`, watchedAt, JSON.stringify(skipped));
+      .run(player.id, `${player.name} пропустил «${title}».`, watchedAt, JSON.stringify(skipped));
     clear(player.id);
     return movie ? [...(task.excludedMovieIds || []), movie.imdbId || getWheelMovieId(movie)] : [];
   }

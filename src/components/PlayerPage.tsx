@@ -51,6 +51,15 @@ const dicePipPositions: Record<number, number[]> = {
   6: [0, 2, 3, 5, 6, 8],
 };
 
+function getHistoryForPlayer(history: GameHistoryEntry[], player: Player) {
+  const entries = history.filter((entry) => entry.playerId !== undefined ? entry.playerId === player.id
+    : entry.message.startsWith(`${player.name} `) || entry.message.startsWith(`${player.name}:`)).reverse();
+  const skipTurns = new Set(entries.filter(({ type }) => type === 'title-skip').map(({ createdAt }) => createdAt));
+  const orderInSkipTurn = (entry: GameHistoryEntry) => entry.type === 'title-skip' ? 0 : entry.type === 'dice-roll' ? 1 : 2;
+  return entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt) ||
+    (skipTurns.has(a.createdAt) ? orderInSkipTurn(a) - orderInSkipTurn(b) : 0));
+}
+
 function getCurrentCellLabel(player: Player) {
   if (!player.routePosition) return String(player.position);
   return '';
@@ -92,13 +101,7 @@ export function PlayerPage({
       : part,
   );
   const [activeTab, setActiveTab] = useState<ProfileTab>('history');
-  const playerHistory = player
-    ? history
-        .filter((entry) => entry.playerId !== undefined ? entry.playerId === player.id
-          : entry.message.startsWith(`${player.name} `) || entry.message.startsWith(`${player.name}:`))
-        .slice()
-        .reverse()
-    : [];
+  const playerHistory = player ? getHistoryForPlayer(history, player) : [];
 
   return (
     <div className="player-profile-backdrop" onMouseDown={onClose}>

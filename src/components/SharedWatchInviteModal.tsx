@@ -17,6 +17,9 @@ export function SharedWatchInviteModal({ joining, hostNames, busy, error, onChoo
             : 'Хотите устроить совместный просмотр?'}</h2>
           {hostNames.length > 0 && <span>На этой клетке ждут: {hostNames.join(', ')}</span>}
         </header>
+        <p className="shared-watch-invite__note">
+          Уточни у первого игрока, готов ли он с тобой вместе посмотреть, после чего только выбери «да» или «нет».
+        </p>
         <div className="shared-watch-invite__actions">
           <button
             className="branch-choice__option"

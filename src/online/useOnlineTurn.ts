@@ -84,11 +84,11 @@ export function useOnlineTurn(profile: OnlinePlayer, onExpired: (message: string
     };
   }, [onExpired]);
 
-  async function animate(steps: MovementStep[], from: number) {
-    for (const step of steps) {
+  async function animate(steps: MovementStep[], from: number, firstStepPause = 420) {
+    for (const [index, step] of steps.entries()) {
       if (!alive.current) return;
       if (!step.animation) {
-        await wait(420);
+        await wait(index === 0 ? firstStepPause : 420);
         if (!alive.current) return;
         setAnimation({ step, from, progress: 1 });
       } else {
@@ -117,8 +117,10 @@ export function useOnlineTurn(profile: OnlinePlayer, onExpired: (message: string
       if (action.type === 'move' || result.steps?.length) {
         if (result.steps?.length) {
           if (action.type === 'effect-notice-close') setGame({ ...game, effectNotice: null, branchChoice: null });
+          const forgotSomething = action.type === 'bonus-confirm' && game.bonusWheel?.winnerId === 'forgot-something';
+          if (forgotSomething) setGame({ ...game, bonusWheel: null });
           const start = game.players.find((player) => player.id === profile.id)!.position;
-          await animate(result.steps, start);
+          await animate(result.steps, start, forgotSomething ? 1000 : 420);
           if (!result.steps[result.steps.length - 1].animation) await wait(380);
         }
         if (result.game.branchChoice !== null || result.game.viewing) await wait(2000);

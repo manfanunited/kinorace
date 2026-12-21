@@ -4,7 +4,7 @@ export type GameHistoryEntry = {
   message: string;
   createdAt: string;
   playerId?: number;
-  type?: 'dice-roll';
+  type?: 'dice-roll' | 'title-skip';
   diceValues?: number[];
 };
 

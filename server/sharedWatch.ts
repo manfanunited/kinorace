@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { OnlineGame, OnlinePlayer, OnlineViewing } from '../src/game/online.ts';
-import type { WheelMovie } from '../src/game/wheelMovies.ts';
+import { getRussianTitle, type WheelMovie } from '../src/game/wheelMovies.ts';
 import { branchToChoose } from '../src/game/forwardMovement.ts';
 import { GameConflict, type createViewingStore } from './viewing.ts';
 
-type Group = { id: string; host_id: number; movie: string | null; closed: number };
+type Group = { id: string; host_id: number; movie: string | null; closed: number; started_at: string | null };
 type Member = { player_id: number; name: string; reviewed: number };
 type Candidate = {
   id: number;
@@ -34,6 +34,23 @@ export function createSharedWatchStore(db: DatabaseSync, viewing: ReturnType<typ
       SELECT player_id, name, reviewed FROM shared_watch_members JOIN players ON players.id = player_id
       WHERE group_id = ? ORDER BY shared_watch_members.rowid
     `).all(groupId) as Member[];
+  }
+
+  function recordStart(groupId: string, task: OnlineViewing, joiningPlayerId?: number) {
+    const now = new Date().toISOString();
+    const { changes } = db.prepare('UPDATE shared_watches SET started_at = ? WHERE id = ? AND started_at IS NULL')
+      .run(now, groupId);
+    if (!changes && joiningPlayerId === undefined) return;
+
+    const title = task.movie ? getRussianTitle(task.movie.title, task.movie.originalTitle) : task.theme;
+    const participants = members(groupId);
+    const record = db.prepare('INSERT INTO player_events (player_id, message, created_at) VALUES (?, ?, ?)');
+    for (const { player_id, name } of participants) {
+      if (!changes && player_id !== joiningPlayerId) continue;
+      const event = changes ? 'начался совместный просмотр' : 'вход в начавшийся совместный просмотр';
+      const names = participants.filter((member) => member.player_id !== player_id).map((member) => member.name).join(', ');
+      record.run(player_id, `${name}: ${event} «${title}».${names ? ` Другие участники — ${names}.` : ''}`, now);
+    }
   }
 
   function invite(player: OnlinePlayer, task: OnlineViewing | null): OnlineGame['sharedInvite'] {
@@ -100,6 +117,7 @@ export function createSharedWatchStore(db: DatabaseSync, viewing: ReturnType<typ
     db.prepare('INSERT INTO shared_watch_members (player_id, group_id) VALUES (?, ?)').run(player.id, groupId);
     const movie = currentGroup ? (currentGroup.movie ? JSON.parse(currentGroup.movie) as WheelMovie : undefined) : hostTask.movie;
     if (movie) updateGuest(player.id, movie, hostTask.duration);
+    if (currentGroup?.started_at || hostTask.watching) recordStart(groupId, hostTask, player.id);
   }
 
   function canReroll(group: Group) {
@@ -125,6 +143,7 @@ export function createSharedWatchStore(db: DatabaseSync, viewing: ReturnType<typ
       sharedDeclined: true, sharedTitle: Boolean(hostTask.movie), forcedShared: true,
     });
     db.prepare('INSERT INTO shared_watch_members (player_id, group_id) VALUES (?, ?)').run(playerId, groupId);
+    if (currentGroup?.started_at || hostTask.watching) recordStart(groupId, hostTask, playerId);
   }
 
   function publish(group: Group, task: OnlineViewing) {
@@ -175,5 +194,5 @@ export function createSharedWatchStore(db: DatabaseSync, viewing: ReturnType<typ
     finalize(group.id);
   }
 
-  return { groupFor, invite, choose, forceJoin, publish, editTitle, canReroll, review, leave };
+  return { groupFor, invite, choose, forceJoin, publish, editTitle, canReroll, recordStart, review, leave };
 }

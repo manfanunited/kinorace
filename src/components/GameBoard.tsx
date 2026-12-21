@@ -353,6 +353,7 @@ export function GameBoard({
                 ? getSpecialMovementStyle(slideProgress, specialSlideType)
                 : null;
             const isMovingPlayer = isMoving && active === player.id;
+            const stepNumber = routeCell ? Number(routeCell.id.match(/\d+$/)?.[0]) : player.position;
             const stackOffset = isMovingPlayer ? 0 : stackIndex * 20;
 
             return (
@@ -363,7 +364,7 @@ export function GameBoard({
                   active === player.id ? 'token-active' : ''
                 } ${
                   isMovingPlayer && !isThisPlayerSliding
-                    ? 'token-moving'
+                    ? `token-moving${stepNumber % 2 ? ' token-moving--alternate' : ''}`
                     : ''
                 } ${isThisPlayerSliding ? 'token-slide' : ''}`}
                 style={{
