@@ -412,6 +412,28 @@ button {
    outline-offset: 5px;
 }
 
+.board-trap-marker__orb {
+   width: 44px;
+   height: 44px;
+   border-radius: 50%;
+   background: radial-gradient(circle at 34% 27%, #ffb1a6 0%, #fb5854 22%, #df202c 54%, #7d1021 100%);
+}
+
+.board-trap-marker--old-tape .board-trap-marker__orb {
+   background: radial-gradient(circle at 34% 27%, #a1a1ab 0%, #5d5d69 22%, #292936 54%, #101014 100%);
+}
+
+.board-trap-marker svg {
+   width: 40px;
+   height: 40px;
+   color: #ff6663;
+}
+
+.board-trap-marker--manipulator svg {
+   color: #ffbb59;
+   fill: #e85d22;
+}
+
 .board-trap-marker--old-tape {
    background: transparent;
    outline: 2px dashed #111;
@@ -2137,8 +2159,10 @@ button {
    cursor: not-allowed;
 }
 
-.roll-dice-trigger__icon {
-   font-size: 23px;
+.roll-dice-trigger__icon svg {
+   display: block;
+   width: 23px;
+   height: 23px;
 }
 
 /* Окно кубика */
@@ -3183,7 +3207,7 @@ button {
    margin: 0 auto;
    overflow: hidden;
    border-radius: 50%;
-   filter: drop-shadow(0 18px 36px rgba(0, 0, 0, 0.5));
+   box-shadow: 0 18px 36px rgba(0, 0, 0, 0.5);
 }
 
 .film-wheel__disc {

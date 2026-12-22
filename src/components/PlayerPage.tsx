@@ -8,6 +8,7 @@ import {
 } from '../game/model';
 import { formatGameHistoryTime, type GameHistoryEntry } from '../game/history';
 import { getPlayerRank } from '../game/playerProgress';
+import { getMoviePosterUrl } from '../game/wheelMovies';
 
 type PlayerPageProps = {
   player?: Player | null;
@@ -170,7 +171,8 @@ export function PlayerPage({
                           </div>
                           {movie.imdbId && <img
                             className="player-profile__watched-poster"
-                            src={`https://images.metahub.space/poster/small/${movie.imdbId}/img`}
+                            src={getMoviePosterUrl(movie)}
+                            loading="lazy"
                             alt={`Постер фильма «${movie.title}»`}
                             onError={(event) => { event.currentTarget.style.display = 'none'; }}
                           />}

@@ -1,12 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { adminPlayerStages, maxOnlinePlayers, type AdminPlayerStage, type LuckWheelEntry } from '../src/game/online.ts';
+import { adminPlayerStages, maxOnlinePlayers, type AdminPlayerStage, type LuckWheelEntry, type ViewingAction } from '../src/game/online.ts';
 import { playerIcons } from '../src/game/playerIcons.ts';
 import { loadCredentials, newToken, tokenHash, validToken } from './credentials.ts';
 import { openDatabase } from './database.ts';
 import { normalizeMovieDuration } from './duration.ts';
 import { getKinopoiskRating } from './kinopoisk.ts';
+import { getPoster } from './posters.ts';
 import { createGameStore, GameConflict } from './game.ts';
 
 type Role = 'admin' | 'player';
@@ -43,6 +44,12 @@ const databasePath = join(directory, 'game.sqlite');
 const credentials = loadCredentials(directory, reset, existsSync(databasePath), process.env.KINORACE_ADMIN_PASSWORD);
 const db = openDatabase(databasePath);
 const game = createGameStore(db);
+
+function viewWithRating(playerId: number, action: ViewingAction) {
+  const snapshot = game.view(playerId, action);
+  if (snapshot.viewing?.movie) void getKinopoiskRating(snapshot.viewing.movie);
+  return snapshot;
+}
 
 if (reset) {
   db.exec("DELETE FROM sessions WHERE role = 'admin'");
@@ -314,6 +321,18 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       if (!game.readProfile(id)) throw new RequestError(403, 'Сначала настрой профиль.');
       return send(response, 200, game.snapshot(id));
     }
+    const posterPath = /^\/api\/posters\/(tt\d{7,12})$/.exec(path);
+    if (method === 'GET' && posterPath) {
+      const poster = await getPoster(posterPath[1]);
+      if (!poster) return send(response, 404, { error: 'Постер недоступен.' });
+      response.writeHead(200, {
+        'Content-Type': poster.type,
+        'Content-Length': poster.bytes.byteLength,
+        'Cache-Control': 'private, max-age=86400',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      return response.end(poster.bytes);
+    }
     if (method === 'GET' && path === '/api/game/kinopoisk-rating') {
       const task = game.currentViewing(id);
       const taskId = new URL(request.url!, origin).searchParams.get('taskId');
@@ -407,12 +426,12 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         }
         if (body.type === 'view-link' && typeof body.imdbId === 'string' && /^tt\d{7,12}$/.test(body.imdbId)) {
           const title = typeof body.title === 'string' ? body.title.trim().slice(0, 200) : undefined;
-          return send(response, 200, { game: game.view(id, { taskId, type: body.type, imdbId: body.imdbId, title }) });
+          return send(response, 200, { game: viewWithRating(id, { taskId, type: body.type, imdbId: body.imdbId, title }) });
         }
         if (body.type === 'view-spin') {
           const entries = body.entries ?? (body.entry === undefined ? [] : [body.entry]);
           if (!Array.isArray(entries) || entries.length > 2) throw new RequestError(400, 'Проверь свои варианты.');
-          return send(response, 200, { game: game.view(id, {
+          return send(response, 200, { game: viewWithRating(id, {
             taskId, type: 'view-spin', entries: entries.map(readTitleEntry),
           }) });
         }

@@ -7,7 +7,7 @@ import { YoutubeReviewModal } from '../components/YoutubeReviewModal';
 import { SpecialThemePromptModal } from '../components/SpecialThemePromptModal';
 import { WatchTitleIntro } from '../components/WatchTitleIntro';
 import { viewingEffectTitles } from '../components/EffectBadges';
-import { fetchWheelMovieMeta } from '../game/wheelMovies';
+import { fetchWheelMovieMeta, getMoviePosterUrl } from '../game/wheelMovies';
 import { getWheelMovieId } from '../game/customWheelMovie';
 import type { OnlineGame, OnlinePlayer, OnlineViewing, ViewingAction } from '../game/online';
 import { api } from './api';
@@ -21,6 +21,9 @@ type Props = {
   close: () => void;
   act: (action: ViewingAction) => Promise<OnlineGame | undefined>;
 };
+
+type KinopoiskRating = { rating: number; url: string };
+const recentRatings = new Map<string, KinopoiskRating>();
 
 export function OnlineViewingModal({ task, player, busy, allowReroll, error, close, act }: Props) {
   const taskId = task.id;
@@ -37,19 +40,27 @@ export function OnlineViewingModal({ task, player, busy, allowReroll, error, clo
   const seriesMinutes = serialManiac || task.isFinalZone ? 240 : task.sharedDuration ?? task.duration ?? 120;
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState('');
-  const ratingKey = task.movie ? JSON.stringify([taskId, task.movie.imdbId, task.movie.sourceUrl]) : null;
-  const [kinopoisk, setKinopoisk] = useState<{ key: string; rating: number; url: string } | null>(null);
+  const posterUrl = task.movie ? getMoviePosterUrl(task.movie) : '';
+  const ratingKey = task.movie && (task.movie.imdbId || task.movie.sourceUrl)
+    ? JSON.stringify([task.movie.imdbId, task.movie.sourceUrl]) : null;
+  const [kinopoisk, setKinopoisk] = useState<(KinopoiskRating & { key: string }) | null>(null);
   useEffect(() => {
-    if (!ratingKey) return;
+    if (posterUrl) new Image().src = posterUrl;
+  }, [posterUrl]);
+  useEffect(() => {
+    if (!ratingKey || recentRatings.has(ratingKey)) return;
     let active = true;
-    api<{ result: { rating: number; url: string } | null }>(`/game/kinopoisk-rating?taskId=${encodeURIComponent(taskId)}`)
+    api<{ result: KinopoiskRating | null }>(`/game/kinopoisk-rating?taskId=${encodeURIComponent(taskId)}`)
       .then(({ result }) => {
-        if (active && result) setKinopoisk({ key: ratingKey, ...result });
+        if (!result) return;
+        if (recentRatings.size >= 80) recentRatings.delete(recentRatings.keys().next().value!);
+        recentRatings.set(ratingKey, result);
+        if (active) setKinopoisk({ key: ratingKey, ...result });
       })
       .catch(() => undefined);
     return () => { active = false; };
   }, [ratingKey, taskId]);
-  const currentRating = kinopoisk?.key === ratingKey ? kinopoisk : null;
+  const currentRating = ratingKey ? recentRatings.get(ratingKey) ?? (kinopoisk?.key === ratingKey ? kinopoisk : null) : null;
 
   async function submitLink(value: string) {
     if (busy || lookupBusy) return;

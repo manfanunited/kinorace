@@ -42,11 +42,10 @@ export function BoardUnderBackground() {
     <video
       className="board-under-background"
       src="/assets/basik-D6x396yw.webm"
-      autoPlay
       muted
       loop
       playsInline
-      preload="auto"
+      preload="metadata"
       aria-hidden="true"
     />
   );
@@ -66,10 +65,9 @@ export function BoardRides() {
       <video
         className="rocket__clip rocket__clip--shown"
         src="/assets/rocket_open-Bq-ap23k.webm"
-        autoPlay
         muted
         playsInline
-        preload="auto"
+        preload="metadata"
         aria-hidden="true"
         style={{
           left: '76.4118%',
@@ -82,11 +80,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/bird_left-B_sGKqYn.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '39%',
           top: '8%',
@@ -97,11 +94,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/bird_right-FMNDhBhX.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '42%',
           top: '4%',
@@ -112,11 +108,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/dumplings-CTURRyUO.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '40.25%',
           top: '15.52%',
@@ -127,11 +122,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/hand_waiting-Bvvx1uyN.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '64.1%',
           top: '45.5%',
@@ -142,11 +136,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/hand-3-AhkQI2.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '46.8%',
           top: '77%',
@@ -157,11 +150,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/kareta.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '91%',
           top: '-5%',
@@ -172,11 +164,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/mangal-wT0cqX9h.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '43.38%',
           top: '16.3%',
@@ -187,11 +178,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/portal_clear-DZ1yQ7hn.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '22.67%',
           top: '77.54%',
@@ -202,11 +192,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/portal_with_frame-LB7mWiMR.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '30.2%',
           top: '60%',
@@ -217,11 +206,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/red_eyes-NAv9gdFW.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '68.36%',
           top: '74.56%',
@@ -232,11 +220,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/train_smoke-DboMrsbg.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '75.99%',
           top: '56.76%',
@@ -247,11 +234,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/water_slide-wQmJszJN.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '20.1%',
           top: '-1.23%',
@@ -262,11 +248,10 @@ export function BoardRides() {
       <video
         className="board-test-video"
         src="/assets/eyes-D4Z72mjP.webm"
-        autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
         style={{
           left: '87.7%',
           top: '16.6%',

@@ -18,7 +18,9 @@ sudo systemctl daemon-reload
 
 В `game.env` задайте публичный HTTPS-адрес. Дневной лимит включён по умолчанию. Перенесите блок из `deploy/Caddyfile` в конфигурацию Caddy и замените `game.example.com` на домен игры. Если VPS обслуживает другие сайты, добавьте отдельный блок. Проверьте конфигурацию через `sudo caddy validate --config /etc/caddy/Caddyfile`, затем запустите или перезагрузите Caddy.
 
-Чтобы включить рейтинг Кинопоиска, зарегистрируйтесь в [Kinopoisk API Unofficial](https://kinopoiskapiunofficial.tech/) и скопируйте API-ключ из [профиля](https://kinopoiskapiunofficial.tech/profile). На VPS откройте `sudoedit /etc/kinorace/game.env`, задайте `KINORACE_KINOPOISK_API_KEY=ваш_ключ` и выполните `sudo systemctl restart kinorace`. Сервер хранит ключ в окружении и запрашивает рейтинг при открытии текущего тайтла. Без ключа или оценки у источника карточка отображается с прочерком.
+Чтобы включить рейтинг Кинопоиска, зарегистрируйтесь в [Kinopoisk API Unofficial](https://kinopoiskapiunofficial.tech/) и скопируйте API-ключ из [профиля](https://kinopoiskapiunofficial.tech/profile). На VPS откройте `sudoedit /etc/kinorace/game.env`, задайте `KINORACE_KINOPOISK_API_KEY=ваш_ключ` и выполните `sudo systemctl restart kinorace`. Сервер начинает запрос рейтинга при выборе тайтла рулеткой или по ссылке. Без ключа или оценки у источника карточка отображается с прочерком.
+
+Постеры тайтлов с IMDb ID онлайн-версия загружает через домен игры. VPS обращается к IMDb и может использовать постер Кинопоиска как резервный источник при настроенном ключе.
 
 ## Установка и обновления
 

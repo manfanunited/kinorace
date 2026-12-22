@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Clapperboard, Dice5, PartyPopper } from 'lucide-react';
 import { EffectBadges } from './EffectBadges';
 
 export function GameActionButton({ icon, children, disabled, showCinephile, showHoldOn, onClick }: {
@@ -9,6 +10,7 @@ export function GameActionButton({ icon, children, disabled, showCinephile, show
   showHoldOn?: boolean;
   onClick: () => void;
 }) {
+  const Icon = icon === '🎬' ? Clapperboard : icon === '🎉' ? PartyPopper : Dice5;
   return (
     <div className="roll-dice-control">
       {showCinephile && <EffectBadges heading="Действует бонус" titles={['Киноман']} />}
@@ -19,7 +21,7 @@ export function GameActionButton({ icon, children, disabled, showCinephile, show
         disabled={disabled}
         onClick={onClick}
       >
-        <span className="roll-dice-trigger__icon" aria-hidden="true">{icon}</span>
+        <span className="roll-dice-trigger__icon" aria-hidden="true"><Icon /></span>
         {children}
       </button>
     </div>

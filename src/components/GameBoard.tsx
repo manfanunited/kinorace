@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
+import { Flame, Magnet } from 'lucide-react';
 import {
   boardCells,
   branchConfigs,
@@ -63,6 +64,26 @@ type GameBoardProps = {
 };
 
 const themeTypes = boardThemeOptions();
+const mainCells = boardCells.filter(({ id }) => id !== 101);
+const boardDecorations = <>
+  <BoardUnderBackground />
+  <div className="board-background" />
+  <BoardArrows />
+  <BoardRides />
+  <BoardClickVideos />
+</>;
+
+function TrapMarker({ trap }: { trap: BoardTrap }) {
+  return (
+    <span className={`board-trap-marker board-trap-marker--${trap.effectId}`} aria-hidden="true">
+      {trap.effectId === 'sticky-slime'
+        ? <>{/* <span>🟢</span> — прежний маркер липкой жижи */}<img src="/assets/sticky-slime.png" alt="" /></>
+        : trap.effectId === 'one-way-magnet' ? <Magnet />
+        : trap.effectId === 'manipulator' ? <Flame />
+        : <span className="board-trap-marker__orb" />}
+    </span>
+  );
+}
 
 export function GameBoard({
   players,
@@ -95,6 +116,15 @@ export function GameBoard({
   const draggingRef = useRef(isDragging);
   const followingPlayerRef = useRef<number | null>(null);
   const activePlayer = players.find(({ id }) => id === active);
+  const trapsByCell = useMemo(() => {
+    const groups = new Map<string, BoardTrap[]>();
+    for (const trap of boardTraps) {
+      const current = groups.get(trap.cellKey);
+      if (current) current.push(trap);
+      else groups.set(trap.cellKey, [trap]);
+    }
+    return groups;
+  }, [boardTraps]);
   const occupiedCells = useMemo(() => players.map(({ position, routePosition }) =>
     routePosition ? `route:${routePosition}` : `board:${position}`), [players]);
   const visibleForTraps = useMemo(() => trapPlacementActive && fogPaths && boardHeight > 0
@@ -106,6 +136,34 @@ export function GameBoard({
     (!fogPaths || Boolean(visibleForTraps?.has(key) && eligible(key)));
   const hiddenTargets = visibleForTraps && !fogFinished
     ? (fogTrapAheadCells ?? []).filter((key) => !visibleForTraps.has(key) && eligible(key)) : [];
+
+  useEffect(() => {
+    const videos = boardRef.current?.querySelectorAll<HTMLVideoElement>(
+      'video.board-under-background, video.board-test-video, video.rocket__clip--shown',
+    );
+    if (!videos?.length) return;
+    const visible = new Set<HTMLVideoElement>();
+    const sync = (video: HTMLVideoElement) => {
+      if (document.hidden || !visible.has(video)) video.pause();
+      else if (video.paused && !video.ended) void video.play().catch(() => undefined);
+    };
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const video = entry.target as HTMLVideoElement;
+        if (entry.isIntersecting) visible.add(video);
+        else visible.delete(video);
+        sync(video);
+      }
+    }, { root: viewportRef.current });
+    const syncVisibility = () => videos.forEach(sync);
+    videos.forEach((video) => observer.observe(video));
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', syncVisibility);
+      videos.forEach((video) => video.pause());
+    };
+  }, []);
 
   useLayoutEffect(() => {
     if (!trapPlacementActive || !fogEnabled || !boardRef.current) return;
@@ -156,8 +214,7 @@ export function GameBoard({
     return () => observer.disconnect();
   }, [active, focusCell]);
 
-  const getTrapTooltipBonuses = (cellKey: string): BoardTooltip['bonuses'] => boardTraps
-    .filter((trap) => trap.cellKey === cellKey)
+  const getTrapTooltipBonuses = (cellKey: string): BoardTooltip['bonuses'] => (trapsByCell.get(cellKey) ?? [])
     .map((trap) => ({
       icon: trap.effectId === 'sticky-slime' ? '🟢' : trap.effectId === 'one-way-magnet' ? '🧲' : trap.effectId === 'author-recommendation' ? '🔴' : trap.effectId === 'old-tape' ? '⚫' : '🔥',
       name: `${gameBonuses.find((bonus) => bonus.id === trap.effectId)?.title || trap.effectId}${trap.themeOverride ? `: ${trap.themeOverride}` : ''}`,
@@ -174,7 +231,7 @@ export function GameBoard({
   }
 
   function getCellTheme(cellKey: string, rulesKey: string, fallback?: string) {
-    const trap = boardTraps.find((item) => item.cellKey === cellKey && item.themeOverride);
+    const trap = trapsByCell.get(cellKey)?.find((item) => item.themeOverride);
     if (trap?.themeOverride) {
       const contentType = trap.effectId === 'manipulator' ? themeTypes.get(trap.themeOverride) : 'movie';
       return { theme: trap.themeOverride, contentType };
@@ -245,14 +302,10 @@ export function GameBoard({
       onMouseLeave={onMouseUp}
     >
       <main ref={boardRef} className={`board ${trapPlacementActive ? 'board--trap-placement' : ''}`}>
-        <BoardUnderBackground />
-        <div className="board-background" />
-        <BoardArrows />
-        <BoardRides />
-        <BoardClickVideos />
+        {boardDecorations}
 
         <div className="board-cells">
-          {boardCells.filter(({ id }) => id !== 101).map((cell) => (
+          {mainCells.map((cell) => (
             <div
               key={cell.id}
               className={`board-cell-marker ${canTargetCell(`board:${cell.id}`) ? 'board-cell-marker--targetable' : ''} ${selectedTrapCells.includes(`board:${cell.id}`) ? 'board-cell-marker--selected' : ''}`}
@@ -264,11 +317,7 @@ export function GameBoard({
               onBlur={clearTooltip}
             >
               <span className="board-cell-number">{cell.id === 0 ? 'S' : cell.id}</span>
-              {boardTraps.filter((trap) => trap.cellKey === `board:${cell.id}`).map((trap) => <span
-                key={trap.id}
-                className={`board-trap-marker board-trap-marker--${trap.effectId}`}
-                title={trap.themeOverride || trap.effectId}
-              >{trap.effectId === 'sticky-slime' ? <>{/* <span>🟢</span> — прежний маркер липкой жижи */}<img src="/assets/sticky-slime.png" alt="" /></> : trap.effectId === 'one-way-magnet' ? '🧲' : trap.effectId === 'author-recommendation' ? '🔴' : trap.effectId === 'old-tape' ? '⚫' : '🔥'}</span>)}
+              {trapsByCell.get(`board:${cell.id}`)?.map((trap) => <TrapMarker key={trap.id} trap={trap} />)}
             </div>
           ))}
         </div>
@@ -283,11 +332,7 @@ export function GameBoard({
               onMouseEnter={() => showRouteTooltip(cell)}
               onMouseLeave={clearTooltip}
             >
-              {boardTraps.filter((trap) => trap.cellKey === `route:${cell.id}`).map((trap) => <span
-                key={trap.id}
-                className={`board-trap-marker board-trap-marker--${trap.effectId}`}
-                title={trap.themeOverride || trap.effectId}
-              >{trap.effectId === 'sticky-slime' ? <>{/* <span>🟢</span> — прежний маркер липкой жижи */}<img src="/assets/sticky-slime.png" alt="" /></> : trap.effectId === 'one-way-magnet' ? '🧲' : trap.effectId === 'author-recommendation' ? '🔴' : trap.effectId === 'old-tape' ? '⚫' : '🔥'}</span>)}
+              {trapsByCell.get(`route:${cell.id}`)?.map((trap) => <TrapMarker key={trap.id} trap={trap} />)}
             </div>
           ))}
         </div>

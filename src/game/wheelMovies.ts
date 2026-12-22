@@ -221,7 +221,10 @@ export const wheelMovies: WheelMovie[] = [
   { imdbId: 'tt0118799', title: 'Жизнь прекрасна', originalTitle: 'Life Is Beautiful', year: 1997, imdbRating: 8.6, kinopoiskRating: null },
 ];
 
-export function getMoviePosterUrl(movie: WheelMovie) {
+export function getMoviePosterUrl(movie: Pick<WheelMovie, 'imdbId' | 'posterUrl'>) {
+  if (import.meta.env?.MODE === 'online' && /^tt\d{7,12}$/.test(movie.imdbId)) {
+    return `/api/posters/${movie.imdbId}`;
+  }
   if (movie.posterUrl) return movie.posterUrl;
   return movie.imdbId
     ? `https://images.metahub.space/poster/medium/${movie.imdbId}/img`

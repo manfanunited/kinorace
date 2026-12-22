@@ -2,8 +2,6 @@ import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import type { FogPath } from '../game/online';
 import { fogCells, fogCoreRadius, fogFeather, fogRadius, fogTrace, type FogPoint as Point } from '../game/fogGeometry';
 
-type Area = { left: number; top: number; width: number; height: number };
-
 export function isFogClear(canvas: HTMLCanvasElement | null, point: Point) {
   const ctx = canvas?.getContext('2d');
   if (!canvas || !ctx || !canvas.width || !canvas.height) return false;
@@ -49,46 +47,55 @@ export function BoardFog({ canvasRef, paths, playerCells, movingPlayerId, telepo
     const ctx = canvas?.getContext('2d');
     const mask = document.createElement('canvas');
     const maskCtx = mask.getContext('2d');
-    if (!canvas || !ctx || !maskCtx) return;
+    const background = document.createElement('canvas');
+    const backgroundCtx = background.getContext('2d');
+    if (!canvas || !ctx || !maskCtx || !backgroundCtx) return;
     const image = new Image();
     let scale = 1;
-    const composite = (area?: Area) => {
+    let backgroundReady = false;
+    const composite = (left = 0, top = 0, right = canvas.width, bottom = canvas.height) => {
+      left = Math.max(0, left);
+      top = Math.max(0, top);
+      right = Math.min(canvas.width, right);
+      bottom = Math.min(canvas.height, bottom);
+      if (right <= left || bottom <= top) return;
+      const width = right - left;
+      const height = bottom - top;
       ctx.save();
-      ctx.resetTransform();
-      const { width, height } = canvas;
-      if (area) {
-        ctx.beginPath();
-        ctx.rect(area.left, area.top, area.width, area.height);
-        ctx.clip();
-      }
-      ctx.clearRect(0, 0, width, height);
-      if (image.complete && image.naturalWidth) ctx.drawImage(image, 0, 0, width, height);
-      else {
-        ctx.fillStyle = '#17171d';
-        ctx.fillRect(0, 0, width, height);
-      }
+      ctx.beginPath();
+      ctx.rect(left, top, width, height);
+      ctx.clip();
+      ctx.clearRect(left, top, width, height);
+      ctx.drawImage(background, left, top, width, height, left, top, width, height);
       ctx.globalCompositeOperation = 'destination-out';
       ctx.filter = `blur(${fogFeather * scale}px)`;
-      if (area) {
-        const pad = Math.ceil(3 * fogFeather * scale);
-        const left = Math.max(0, area.left - pad);
-        const top = Math.max(0, area.top - pad);
-        const right = Math.min(width, area.left + area.width + pad);
-        const bottom = Math.min(height, area.top + area.height + pad);
-        if (right > left && bottom > top) {
-          ctx.drawImage(mask, left, top, right - left, bottom - top, left, top, right - left, bottom - top);
-        }
-      } else {
-        ctx.drawImage(mask, 0, 0);
-      }
+      const pad = Math.ceil(3 * fogFeather * scale);
+      const maskLeft = Math.max(0, left - pad);
+      const maskTop = Math.max(0, top - pad);
+      const maskWidth = Math.min(canvas.width, right + pad) - maskLeft;
+      const maskHeight = Math.min(canvas.height, bottom + pad) - maskTop;
+      ctx.drawImage(mask, maskLeft, maskTop, maskWidth, maskHeight, maskLeft, maskTop, maskWidth, maskHeight);
       ctx.restore();
     };
     const draw = () => {
       const { clientWidth: width, clientHeight: height } = canvas;
       if (!width || !height) return;
       scale = Math.min(window.devicePixelRatio || 1, 1.5);
-      canvas.width = mask.width = Math.round(width * scale);
-      canvas.height = mask.height = Math.round(height * scale);
+      const pixelWidth = Math.round(width * scale);
+      const pixelHeight = Math.round(height * scale);
+      const resized = background.width !== pixelWidth || background.height !== pixelHeight;
+      if (resized || !backgroundReady) {
+        canvas.width = mask.width = background.width = pixelWidth;
+        canvas.height = mask.height = background.height = pixelHeight;
+        if (image.naturalWidth) backgroundCtx.drawImage(image, 0, 0, pixelWidth, pixelHeight);
+        else {
+          backgroundCtx.fillStyle = '#17171d';
+          backgroundCtx.fillRect(0, 0, pixelWidth, pixelHeight);
+        }
+        backgroundReady = true;
+      }
+      maskCtx.resetTransform();
+      maskCtx.clearRect(0, 0, pixelWidth, pixelHeight);
       maskCtx.setTransform(scale, 0, 0, scale, 0, 0);
       const pixels = (point: Point) => ({ left: point.left * width / 100, top: point.top * height / 100 });
       for (const path of data.current.paths) {
@@ -107,11 +114,14 @@ export function BoardFog({ canvasRef, paths, playerCells, movingPlayerId, telepo
       const top = Math.floor((Math.min(...points.map((point) => point.top)) - fogRadius) * scale);
       const right = Math.ceil((Math.max(...points.map((point) => point.left)) + fogRadius) * scale);
       const bottom = Math.ceil((Math.max(...points.map((point) => point.top)) + fogRadius) * scale);
-      composite({ left, top, width: right - left, height: bottom - top });
+      composite(left, top, right, bottom);
     };
     const observer = new ResizeObserver(draw);
     redraw.current = draw;
-    image.onload = draw;
+    image.onload = () => {
+      backgroundReady = false;
+      draw();
+    };
     image.src = '/tuman.png';
     observer.observe(canvas);
     draw();
