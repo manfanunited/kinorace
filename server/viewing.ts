@@ -5,12 +5,12 @@ import { cellRules } from '../src/game/cellRules.ts';
 import { branchToChoose, type BoardPosition } from '../src/game/forwardMovement.ts';
 import { boardCells, getRouteCellLabel, routeCells, type WatchedMovie } from '../src/game/model.ts';
 import type { OnlinePlayer, OnlineViewing, ViewingAction } from '../src/game/online.ts';
-import { getRussianTitle, wheelMovies, wheelSeries, type WheelMovie } from '../src/game/wheelMovies.ts';
+import { getCatalogueDisplayNames, getRussianTitle, wheelMovies, wheelSeries, type WheelMovie } from '../src/game/wheelMovies.ts';
 import type { TrappedTheme } from './boardTraps.ts';
 import { getSpecialThemeFlow } from '../src/game/specialThemes.ts';
 import { isLuckWheelCell, usesFinalZoneRules } from '../src/game/filmRoulette.ts';
 import { createManualMovie, getWheelMovieId } from '../src/game/customWheelMovie.ts';
-import { getPlayerRank } from '../src/game/playerProgress.ts';
+import { getFirstRankedUnwatchedMovie } from '../src/game/playerProgress.ts';
 import { getCatalogPool } from '../src/game/titleCatalog.ts';
 
 export class GameConflict extends Error {}
@@ -40,7 +40,13 @@ function wheelSectors(type: OnlineViewing['contentType'], excluded: string[] = [
 export function createViewingStore(db: DatabaseSync) {
   function read(playerId: number): OnlineViewing | null {
     const row = db.prepare('SELECT state FROM viewing_tasks WHERE player_id = ?').get(playerId);
-    return row ? JSON.parse(String(row.state)) : null;
+    if (!row) return null;
+    const task = JSON.parse(String(row.state)) as OnlineViewing;
+    const display = (movie: WheelMovie) => movie.wheelId?.startsWith('catalog:')
+      ? { ...movie, ...getCatalogueDisplayNames(movie.title, movie.originalTitle) } : movie;
+    if (task.movie) task.movie = display(task.movie);
+    if (task.sectors) task.sectors = task.sectors.map(display);
+    return task;
   }
 
   function save(playerId: number, task: OnlineViewing) {
@@ -107,15 +113,12 @@ export function createViewingStore(db: DatabaseSync) {
       .all().map(({ route_state, ...row }) => ({ ...JSON.parse(String(route_state)), ...row }) as OnlinePlayer);
     const active = players.find((player) => player.id === playerId);
     if (!active) return undefined;
-    const rank = getPlayerRank({ ...active, ...position }, players) === 1 ? 2 : 1;
-    const target = players.find((player) => player.id !== playerId && getPlayerRank(player, players) === rank);
-    if (!target) return undefined;
-    const first = db.prepare('SELECT watched_movie FROM player_events WHERE player_id = ? AND watched_movie IS NOT NULL ORDER BY id')
-      .all(target.id)
-      .map((row) => JSON.parse(String(row.watched_movie)) as WatchedMovie)
-      .find((movie) => !movie.skipped && movie.contentType !== 'series' && movie.contentType !== 'youtube');
+    const watched = db.prepare('SELECT watched_movie FROM player_events WHERE player_id = ? AND watched_movie IS NOT NULL ORDER BY id');
+    const first = getFirstRankedUnwatchedMovie({ ...active, ...position }, players, (id) =>
+      watched.all(id).map((row) => JSON.parse(String(row.watched_movie)) as WatchedMovie),
+    );
     return first && {
-      imdbId: first.imdbId, title: first.title, originalTitle: first.title, year: first.year,
+      imdbId: first.imdbId, ...getCatalogueDisplayNames(first.title), year: first.year,
       imdbRating: first.imdbRating, kinopoiskRating: first.kinopoiskRating,
       duration: first.duration, sourceUrl: first.sourceUrl, contentType: 'movie' as const,
     };
@@ -218,11 +221,13 @@ export function createViewingStore(db: DatabaseSync) {
           (sector.imdbId && sector.imdbId === candidate.imdbId)),
       );
       const nextSectors = [...sectors];
-      if (replacements.length) nextSectors[index] = replacements[randomInt(replacements.length)];
-      else if (nextSectors.length > 1) nextSectors.splice(index, 1);
+      if (task.luckWheel && movie.isCustom) nextSectors.splice(index, 1);
+      else if (replacements.length) nextSectors[index] = replacements[randomInt(replacements.length)];
+      else if (nextSectors.length > 1 || task.luckWheel) nextSectors.splice(index, 1);
       else throw new GameConflict('В каталоге больше нет тайтлов для рерола.');
       save(player.id, {
         ...task, movie: undefined, sectors: nextSectors, excludedMovieIds: nextExcluded,
+        extraCustomCount: task.extraCustomCount ?? (task.luckWheel && sectors.some(({ customSlot }) => customSlot === 1) ? 2 : undefined),
         reroll: { movie, sectors, excludedMovieIds, reason: action.reason },
       });
       return;
@@ -235,14 +240,15 @@ export function createViewingStore(db: DatabaseSync) {
     if (action.type === 'view-spin' && task.sectors && !task.watching) {
       if (task.movie) return;
       let sectors = task.sectors;
-      if (!task.reroll && !task.luckWheelStarted) {
+      if (task.luckWheel || (!task.reroll && !task.luckWheelStarted)) {
         const entries = action.entries ?? [];
         const maximum = task.extraCustomCount ?? (task.luckWheel ? 1 : 0);
         if ((task.luckWheel && !entries.length) || entries.length > maximum ||
           entries.some(({ contentType }) => task.contentType !== 'mixed' && contentType !== task.contentType)) {
           throw new GameConflict('Добавь свой вариант подходящего типа.');
         }
-        const seen = new Set([...sectors.flatMap((movie) => [getWheelMovieId(movie), movie.imdbId].filter(Boolean)),
+        const baseSectors = sectors.filter(({ isCustom }) => !isCustom);
+        const seen = new Set([...baseSectors.flatMap((movie) => [getWheelMovieId(movie), movie.imdbId].filter(Boolean)),
           ...(task.excludedMovieIds ?? [])]);
         const customs = entries.map((entry, customSlot) => {
           const custom = createManualMovie(entry.title, entry.contentType, entry.sourceUrl || '');
@@ -254,7 +260,7 @@ export function createViewingStore(db: DatabaseSync) {
           seen.add(key);
           return { ...custom, customSlot };
         });
-        sectors = [...sectors.slice(0, 20 - customs.length), ...customs];
+        sectors = [...baseSectors.slice(0, 20 - customs.length), ...customs];
       }
       if (!sectors.length) throw new GameConflict('В каталоге нет доступных тайтлов.');
       if (task.reroll) {
@@ -264,7 +270,10 @@ export function createViewingStore(db: DatabaseSync) {
       }
       let ticket = randomInt(sectors.reduce((sum, { wheelWeight }) => sum + (wheelWeight ?? 1), 0));
       const movie = sectors.find(({ wheelWeight }) => (ticket -= wheelWeight ?? 1) < 0)!;
-      save(player.id, { ...task, sectors, movie, luckWheelStarted: task.luckWheel, extraCustomCount: undefined, reroll: undefined });
+      save(player.id, {
+        ...task, sectors, movie, luckWheelStarted: task.luckWheel,
+        extraCustomCount: task.luckWheel ? task.extraCustomCount : undefined, reroll: undefined,
+      });
       return;
     }
     if (action.type === 'view-start' && (task.movie || task.contentType === 'youtube')) {
@@ -306,7 +315,7 @@ export function createViewingStore(db: DatabaseSync) {
       const longMovie = isMovieLongerThan150Minutes(duration, Boolean(action.longerThanTwoHoursThirty));
       const longViewing = watched.contentType === 'series'
         ? (task.sharedDuration ?? task.duration) === 240
-        : watched.contentType === 'movie' && longMovie;
+        : watched.contentType === 'youtube' ? action.longerThanTwoHoursThirty === true : longMovie;
       const extraDie = longViewing && !task.isPenalty && !task.isFinalZone && player.branchKind !== 'short';
       db.prepare('UPDATE players SET next_dice_count = ?, next_roll_dice_effect = NULL WHERE id = ?').run(extraDie ? 2 : 1, player.id);
       clear(player.id);

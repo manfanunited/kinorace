@@ -101,11 +101,14 @@ export function OnlineViewingModal({ task, player, busy, allowReroll, error, clo
     return (
       <YoutubeReviewModal
         theme={task.theme}
+        allowLongDurationChoice={!task.isPenalty && !task.isFinalZone && player.branchKind !== 'short'}
         busy={busy}
         actionError={error}
         onClose={close}
         onSkip={task.forcedShared ? () => void act({ type: 'view-skip', taskId, movieId: '' }) : undefined}
-        onSubmit={(links, rating, review) => void act({ type: 'view-review', taskId, rating, review, links })}
+        onSubmit={(links, rating, review, longerThanTwoHoursThirty) => void act({
+          type: 'view-review', taskId, rating, review, links, longerThanTwoHoursThirty,
+        })}
       />
     );
   }
@@ -117,7 +120,10 @@ export function OnlineViewingModal({ task, player, busy, allowReroll, error, clo
       <FilmRoulette
         key={JSON.stringify([task.excludedMovieIds, task.movie?.adminEditedDuration
           ? [task.movie.contentType, task.movie.duration] : null])}
-        request={{ ...task, player, sectors: wheelSectors, selectedMovie: task.movie }}
+        request={{
+          ...task, player, sectors: wheelSectors, selectedMovie: task.movie,
+          luckWheelStarted: task.luckWheelStarted && !task.reroll,
+        }}
         allowSkip={allowSkip}
         allowReroll={!task.sharedTitle && !task.lowestRated && !task.forcedTitle && !task.adminAssigned && allowReroll}
         seriesMinutes={seriesMinutes}

@@ -38,7 +38,8 @@ import { BonusRoulette } from './components/BonusRoulette';
 import { SharedWatchInviteModal } from './components/SharedWatchInviteModal';
 import type { FilmRouletteRequest } from './game/filmRoulette';
 import { usesFinalZoneRules } from './game/filmRoulette';
-import { fetchWheelMovieMeta, formatMovieDuration, getRussianTitle, wheelMovies, wheelSeries, type WheelMovie } from './game/wheelMovies';
+import { fetchWheelMovieMeta, formatMovieDuration, getCatalogueDisplayNames, getRussianTitle, wheelMovies, wheelSeries, type WheelMovie } from './game/wheelMovies';
+import { isOnlineChallenge } from './game/bonusChallenges';
 import { getCatalogPool } from './game/titleCatalog';
 import { canStealBonus, gameBonuses, getTriggeredDisorientation, togetherTrapId, type BonusRouletteRequest, type GameBonus } from './game/bonuses';
 import { EffectResultModal } from './components/EffectResultModal';
@@ -56,7 +57,7 @@ import { useDiceRoll } from './hooks/useDiceRoll';
 import { useGameNavigation, playerSlug } from './hooks/useGameNavigation';
 import { useLocalStorageState } from './hooks/useLocalStorageState';
 import { useMapDrag } from './hooks/useMapDrag';
-import { getPlayerRank } from './game/playerProgress';
+import { getFirstRankedUnwatchedMovie } from './game/playerProgress';
 
 
 function getContentType(imdbId: string, explicitType?: 'movie' | 'series') {
@@ -535,19 +536,15 @@ export default function App() {
     if (specialThemeFlow === 'letter' || specialThemeFlow === 'own-movie') {
       setSpecialThemePrompt({ ...request, specialThemeFlow });
     } else if (specialThemeFlow === 'first-place') {
-      const currentRank = getPlayerRank(request.player, players);
-      const targetRank = currentRank === 1 ? 2 : 1;
-      const target = players.find((player) => player.id !== request.player.id && getPlayerRank(player, players) === targetRank);
-      const firstMovie = target?.watchedMovies?.find((movie) =>
-        !movie.skipped && movie.contentType !== 'series' && movie.contentType !== 'youtube',
+      const firstMovie = getFirstRankedUnwatchedMovie(request.player, players, (id) =>
+        players.find((player) => player.id === id)?.watchedMovies ?? [],
       );
       if (firstMovie) {
         setPendingMovie({
           playerId: request.player.id,
           movie: {
             imdbId: firstMovie.imdbId,
-            title: firstMovie.title,
-            originalTitle: firstMovie.title,
+            ...getCatalogueDisplayNames(firstMovie.title),
             year: firstMovie.year,
             imdbRating: firstMovie.imdbRating,
             kinopoiskRating: firstMovie.kinopoiskRating,
@@ -560,6 +557,9 @@ export default function App() {
           isFinalZone: request.isFinalZone,
         });
         setReviewOpen(true);
+      } else {
+        setFilmRoulette(prepareThemedRoulette(request));
+        setFilmRouletteOpen(true);
       }
     } else if (request.contentType === 'youtube') {
       setYoutubeRequest(request);
@@ -723,10 +723,15 @@ export default function App() {
     const alreadyReceivedCinephile = player?.appliedBonuses?.some((bonus) =>
       bonus.effectId === 'cinephile' && getGmtPlus5DayKey(new Date(bonus.receivedAt)) === dayKey,
     );
+    const dailyChallenges = new Set([...(player?.activeBonuses ?? []), ...(player?.appliedBonuses ?? [])]
+      .filter(({ effectId, source, receivedAt }) => isOnlineChallenge(effectId) &&
+        (!source || source === 'wheel') && getGmtPlus5DayKey(new Date(receivedAt)) === dayKey)
+      .map(({ effectId }) => effectId));
     const negativeOnly = !repeatSeries && Boolean(player?.activeBonuses?.some((bonus) => bonus.effectId === 'negativist'));
     const sectors = gameBonuses.filter((bonus) =>
       bonus.id !== togetherTrapId && !(player && usesFinalZoneRules(player) && ['quick-step', 'sprint'].includes(bonus.id)) &&
       !(bonus.id === 'cinephile' && alreadyReceivedCinephile) &&
+      !dailyChallenges.has(bonus.id) &&
       (!(repeatSeries || negativeOnly) || bonus.category === 'negative'),
     );
     return { playerId, sectors, negativeOnly };
@@ -1264,7 +1269,7 @@ export default function App() {
     }
   }, [deferredCellRequest, players, openCellRequest, setDeferredCellRequest]);
 
-  const awardBonus = (bonus: GameBonus) => {
+  const awardBonus = (bonus: GameBonus, spunAt?: string) => {
     if (!bonusRoulette) return;
     const player = players.find((item) => item.id === bonusRoulette.playerId);
     if (!player) return;
@@ -1276,7 +1281,7 @@ export default function App() {
       id: `${bonus.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       effectId: bonus.id,
       source: 'wheel',
-      receivedAt: new Date().toISOString(),
+      receivedAt: isOnlineChallenge(bonus.id) && spunAt ? spunAt : new Date().toISOString(),
     };
 
     const fastPass = bonus.category === 'negative'
@@ -2057,8 +2062,10 @@ export default function App() {
       )}
       {activeYoutubeRequest && youtubeReviewOpen && <YoutubeReviewModal
         theme={activeYoutubeRequest.theme}
+        allowLongDurationChoice={!activeYoutubeRequest.isPenalty && !activeYoutubeRequest.isFinalZone &&
+          !usesFinalZoneRules(activeYoutubeRequest.player) && activeYoutubeRequest.player.branchKind !== 'short'}
         onClose={() => setYoutubeReviewOpen(false)}
-        onSubmit={(links, rating, review) => {
+        onSubmit={(links, rating, review, longerThanTwoHoursThirty) => {
           const player = activeYoutubeRequest.player;
           const entry: WatchedMovie = {
             imdbId: '',
@@ -2076,9 +2083,7 @@ export default function App() {
             ? {
                 ...item,
                 watchedMovies: [...(item.watchedMovies || []), entry],
-                ...(activeYoutubeRequest.isPenalty || player.branchKind === 'short'
-                  ? { nextRollDiceCount: 1 as const }
-                  : {}),
+                nextRollDiceCount: longerThanTwoHoursThirty ? 2 as const : 1 as const,
               }
             : item,
           ));

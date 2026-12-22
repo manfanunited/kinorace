@@ -479,5 +479,13 @@ export function openDatabase(path: string) {
       COMMIT;
     `);
   }
+  if (version < 30) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE bonus_wheels ADD COLUMN spun_at TEXT;
+      PRAGMA user_version = 30;
+      COMMIT;
+    `);
+  }
   return db;
 }

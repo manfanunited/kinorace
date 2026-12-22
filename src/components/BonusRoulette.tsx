@@ -14,7 +14,7 @@ type BonusRouletteProps = {
   request: BonusRouletteRequest;
   playerName: string;
   onClose: (sectors: GameBonus[]) => void;
-  onAward: (bonus: GameBonus) => void;
+  onAward: (bonus: GameBonus, spunAt?: string) => void;
   savedWinnerId?: string | null;
   onSpinRequest?: () => Promise<string | null | undefined>;
   busy?: boolean;
@@ -64,6 +64,7 @@ export function BonusRoulette({ request, playerName, onClose, onAward, savedWinn
     ? getTargetRotation(0, slices[savedIndex].center) % 360 : 0);
   const [winner, setWinner] = useState<GameBonus | null>(() => sectors[savedIndex] ?? null);
   const wheelRef = useRef<HTMLDivElement>(null);
+  const spunAt = useRef<string>(undefined);
   const rotationRef = useRef(0);
   const timersRef = useRef<number[]>([]);
 
@@ -80,6 +81,7 @@ export function BonusRoulette({ request, playerName, onClose, onAward, savedWinn
     const selectedBonus = sectors[winnerIndex];
     const nextRotation = getTargetRotation(rotationRef.current, slices[winnerIndex].center);
 
+    spunAt.current = new Date().toISOString();
     setWinner(selectedBonus);
     setPhase('spinning');
     wheelRef.current?.getBoundingClientRect();
@@ -147,7 +149,7 @@ export function BonusRoulette({ request, playerName, onClose, onAward, savedWinn
                 className="gold-primary-action"
                 type="button"
                 disabled={busy}
-                onClick={() => onAward(winner)}
+                onClick={() => onAward(winner, spunAt.current)}
               >
                 Продолжить
               </button>

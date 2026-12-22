@@ -5,17 +5,19 @@ type Props = {
   theme: string;
   actionError?: string;
   busy?: boolean;
+  allowLongDurationChoice?: boolean;
   onClose: () => void;
   onSkip?: () => void;
-  onSubmit: (links: string[], rating: number, review: string) => void;
+  onSubmit: (links: string[], rating: number, review: string, longerThanTwoHoursThirty: boolean) => void;
 };
 
-export function YoutubeReviewModal({ theme, onClose, onSubmit, onSkip, actionError, busy }: Props) {
+export function YoutubeReviewModal({ theme, onClose, onSubmit, onSkip, actionError, busy, allowLongDurationChoice }: Props) {
   const [links, setLinks] = useState(['']);
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState<number | null>(null);
   const [review, setReview] = useState('');
   const [error, setError] = useState('');
+  const [longDuration, setLongDuration] = useState(false);
 
   const updateLink = (index: number, value: string) => {
     setLinks((current) => {
@@ -33,7 +35,7 @@ export function YoutubeReviewModal({ theme, onClose, onSubmit, onSkip, actionErr
       setError('Добавь ссылку на видео, оценку и отзыв.');
       return;
     }
-    onSubmit(savedLinks, rating, review.trim());
+    onSubmit(savedLinks, rating, review.trim(), Boolean(allowLongDurationChoice && longDuration));
   };
 
   const shownRating = hoverRating ?? rating;
@@ -127,6 +129,10 @@ export function YoutubeReviewModal({ theme, onClose, onSubmit, onSkip, actionErr
             {onSkip && <button className="film-result__secondary-action" type="button" disabled={busy} onClick={onSkip}>Не посмотрел</button>}
             <button className="gold-primary-action" type="submit" disabled={busy}>Просмотрено</button>
           </div>
+          {allowLongDurationChoice && <label className="film-review__long-duration">
+            <input type="checkbox" checked={longDuration} onChange={(event) => setLongDuration(event.target.checked)} />
+            Продолжительность более 2ч 30мин
+          </label>}
         </form>
       </section>
     </div>

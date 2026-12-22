@@ -108,7 +108,7 @@ export function FilmRoulette({
   onSelectionChange,
   onClose,
 }: FilmRouletteProps) {
-  const initialCustomMovie = request.sectors?.find((movie) => movie.isCustom);
+  const initialCustomMovie = request.sectors?.find((movie) => movie.isCustom && (movie.customSlot ?? 0) === 0);
   const initialCustomMovie2 = request.sectors?.find((movie) => movie.isCustom && movie.customSlot === 1);
   const allowedCustomCount = request.luckWheel && !(onSpinRequest && request.luckWheelStarted)
     ? Math.max(1, request.extraCustomCount || 0)
@@ -128,12 +128,15 @@ export function FilmRoulette({
   );
   const personalSectors = sectors.filter(({ isCustom }) => isCustom);
   const personalTitlesReady = personalSectors.length >= requiredCustomCount &&
-    (!onSpinRequest || !requiredCustomCount || personalSectors.some(({ customSlot }) => customSlot === 0));
+    (!requiredCustomCount || personalSectors.some(({ customSlot }) => customSlot === 0));
   const visibleSectors = onSpinRequest && sectors.length > 20
     ? [...sectors.filter(({ isCustom }) => !isCustom).slice(0, 20 - personalSectors.length), ...personalSectors]
     : sectors;
   const [excludedMovieIds, setExcludedMovieIds] = useState(
     () => request.excludedMovieIds || [],
+  );
+  const excludedPersonalTitle = personalSectors.some((movie) =>
+    excludedMovieIds.includes(movie.imdbId || getWheelMovieId(movie)),
   );
   const [phase, setPhase] = useState<Phase>(() =>
     request.selectedMovie ? 'result' : 'ready',
@@ -261,7 +264,7 @@ export function FilmRoulette({
     if (
       phase !== 'ready' || busy ||
       sectors.length === 0 ||
-      !personalTitlesReady
+      !personalTitlesReady || excludedPersonalTitle
     ) return;
     if (pendingRerollAudit) {
       onReroll(pendingRerollAudit.movie, pendingRerollAudit.reason);
@@ -320,14 +323,24 @@ export function FilmRoulette({
       !sectors.some((sector) => getWheelMovieId(sector) === getWheelMovieId(movie)),
     );
 
-    if (winnerIndex < 0 || availableMovies.length === 0) {
+    if (winnerIndex < 0 || (!request.luckWheel && availableMovies.length === 0)) {
       setRerollError('Нет доступных тайтлов для замены в текущем пуле.');
       return;
     }
 
-    const replacement = availableMovies[Math.floor(Math.random() * availableMovies.length)];
     const nextSectors = [...sectors];
-    nextSectors[winnerIndex] = replacement;
+    if (request.luckWheel && (winner.isCustom || !availableMovies.length)) {
+      nextSectors.splice(winnerIndex, 1);
+      if (winner.isCustom && winner.customSlot === 1) {
+        setCustomTitle2('');
+        setCustomLink2('');
+      } else if (winner.isCustom) {
+        setCustomTitle('');
+        setCustomLink('');
+      }
+    } else {
+      nextSectors[winnerIndex] = availableMovies[Math.floor(Math.random() * availableMovies.length)];
+    }
     onSelectionChange(null, nextSectors, nextExcludedMovieIds);
     setRerollReturn({ movie: winner, sectors, excludedMovieIds });
     setSectors(nextSectors);
@@ -344,6 +357,7 @@ export function FilmRoulette({
     setSectors(rerollReturn.sectors);
     setExcludedMovieIds(rerollReturn.excludedMovieIds);
     setWinner(rerollReturn.movie);
+    onSelectionChange(rerollReturn.movie, rerollReturn.sectors, rerollReturn.excludedMovieIds);
     setPendingRerollAudit(null);
     setPosterFailed(false);
     setRerollReturn(null);
@@ -408,7 +422,7 @@ export function FilmRoulette({
       disabled={
         phase !== 'ready' || busy ||
         sectors.length === 0 ||
-        !personalTitlesReady
+        !personalTitlesReady || excludedPersonalTitle
       }
     >
       {phase === 'spinning' ? 'Крутим колесо…' : 'Халява приди'}
@@ -737,6 +751,9 @@ export function FilmRoulette({
           {spinButton}
         </>}
         {actionError && <p className="film-review__error" role="alert">{actionError}</p>}
+        {phase === 'ready' && excludedPersonalTitle && (
+          <p className="film-review__error" role="alert">Этот вариант уже исключён. Введи другой тайтл.</p>
+        )}
         {(rerollReturn || onUndoReroll) && phase === 'ready' && (
           <button
             className="film-roulette__back"

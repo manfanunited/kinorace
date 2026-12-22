@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { finalCellBacktrack, finalCellBacktrackChance, gameBonuses } from '../src/game/bonuses.ts';
 import { usesFinalZoneRules } from '../src/game/filmRoulette.ts';
 import { getGmtPlus5DayKey, getGmtPlus5HoldOnWindow } from '../src/game/effectState.ts';
-import { getChallengeResult, isOnlineChallenge } from '../src/game/bonusChallenges.ts';
+import { getChallengeResult, isOnlineChallenge, onlineChallengeIds } from '../src/game/bonusChallenges.ts';
 import type { BoardPosition, MovementStep } from '../src/game/forwardMovement.ts';
 import type { PlayerBonus } from '../src/game/model.ts';
 import type { BonusAction, EffectNotice, OnlinePlayer, OnlineSlot, RollModifier } from '../src/game/online.ts';
@@ -81,15 +81,27 @@ export function createBonusStore(db: DatabaseSync) {
     const row = db.prepare('SELECT id, sectors, winner_id FROM bonus_wheels WHERE player_id = ? AND awarded_at IS NULL')
       .get(player.id) as { id: string; sectors: string; winner_id: string | null } | undefined;
     if (!row) return null;
-    const cinephileUsed = !row.winner_id && hasDailyCinephile(player.id, new Date());
-    const allowed = (id: string) => allowsSector(player, id) && !(cinephileUsed && id === 'cinephile');
+    const now = new Date();
+    const dailyExcluded = new Set<string>();
+    if (!row.winner_id) {
+      if (hasDailyCinephile(player.id, now)) dailyExcluded.add('cinephile');
+      const day = getGmtPlus5DayKey(now);
+      const challengeSpins = db.prepare(`
+        SELECT winner_id, COALESCE(spun_at, awarded_at) AS played_at FROM bonus_wheels
+        WHERE player_id = ? AND is_admin = 0 AND is_transfer = 0
+          AND winner_id IN (${onlineChallengeIds.map(() => '?').join(', ')})
+      `).all(player.id, ...onlineChallengeIds) as { winner_id: string; played_at: string | null }[];
+      for (const { winner_id, played_at } of challengeSpins) {
+        if (played_at && getGmtPlus5DayKey(new Date(played_at)) === day) dailyExcluded.add(winner_id);
+      }
+    }
     const storedIds = JSON.parse(row.sectors) as string[];
     const ids = !row.winner_id && personalTraps(player.id, 'negativist').length
       ? [...gameBonuses.filter(({ category }) => category === 'negative').map(({ id }) => id),
         ...storedIds.filter((id) => id === finalCellBacktrack.id)]
       : storedIds;
     const sectors = ids
-      .filter((id) => row.winner_id !== null || allowed(id))
+      .filter((id) => row.winner_id !== null || (allowsSector(player, id) && !dailyExcluded.has(id)))
       .map((id) => definitions.get(id)!);
     return { id: row.id, sectors, winnerId: row.winner_id };
   }
@@ -129,8 +141,8 @@ export function createBonusStore(db: DatabaseSync) {
         const normal = wheel.sectors.filter(({ id }) => id !== finalCellBacktrack.id);
         const winner = backtrack && (!normal.length || randomInt(100) < finalCellBacktrackChance)
           ? backtrack : normal[randomInt(normal.length)];
-        db.prepare('UPDATE bonus_wheels SET winner_id = ?, sectors = ? WHERE id = ?')
-          .run(winner.id, JSON.stringify(wheel.sectors.map(({ id }) => id)), wheel.id);
+        db.prepare('UPDATE bonus_wheels SET winner_id = ?, sectors = ?, spun_at = ? WHERE id = ?')
+          .run(winner.id, JSON.stringify(wheel.sectors.map(({ id }) => id)), new Date().toISOString(), wheel.id);
         const trap = personalTraps(player.id, 'negativist')[0];
         if (trap) consumePersonalTrap(player, trap, 'в колесе приколов остались только негативные эффекты.');
       }

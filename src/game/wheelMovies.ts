@@ -24,6 +24,26 @@ export function getRussianTitle(...titles: Array<string | null | undefined>) {
   return candidates.find((title) => /[А-Яа-яЁё]/.test(title)) || candidates[0] || '';
 }
 
+export function getCatalogueDisplayNames(title: string, originalTitle?: string | null) {
+  const cyrillic = /\p{Script=Cyrillic}/u;
+  for (const match of title.matchAll(/\s+\(([^()]*)\)/g)) {
+    const index = match.index ?? 0;
+    const main = title.slice(0, index).trim();
+    const [, parenthetical] = match;
+    const noteStart = parenthetical.search(/,\s*(?=\p{Script=Cyrillic})/u);
+    const alias = noteStart < 0 ? parenthetical : parenthetical.slice(0, noteStart);
+    const note = noteStart < 0 ? '' : parenthetical.slice(noteStart + 1).trim();
+    if (!main || !/\p{Script=Latin}/u.test(alias) || cyrillic.test(alias) ||
+      (!cyrillic.test(main) && alias.toLowerCase() !== (originalTitle ?? main).toLowerCase())) continue;
+
+    return {
+      title: main + (note ? ` (${note})` : '') + title.slice(index + match[0].length),
+      originalTitle: originalTitle && originalTitle !== title ? originalTitle : alias,
+    };
+  }
+  return { title, originalTitle: originalTitle || title };
+}
+
 // Рейтинги временного каталога взяты из Cinemeta 10.12.2026.
 export const wheelSeries: WheelMovie[] = [
   { imdbId: 'tt0903747', title: 'Во все тяжкие', originalTitle: 'Breaking Bad', year: 2008, imdbRating: 9.5, kinopoiskRating: null, contentType: 'series' },

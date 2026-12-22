@@ -85,7 +85,7 @@ const bonusDefinitions: Array<Pick<GameBonus, 'id' | 'category' | 'title' | 'des
   { id: 'old-tape', category: 'trap', title: 'Стариковская кинолента', description: `Выбери клетку: её тема заменится на «Фильмы 1985-ого года и ранее». ${themeTrapRestriction('Рекомендации от Автора', 'Манипулятор')}`, timing: 'automatic' },
   { id: 'green-elephant', category: 'trap', title: 'Зелёного слоника заказывали?', description: 'Выбранный игрок вместо следующего тематического просмотра смотрит выбранный тобой тайтл.', timing: 'automatic' },
   { id: 'manipulator', category: 'trap', title: 'Манипулятор', description: `Выбери клетку и замени её тему на любую существующую. ${themeTrapRestriction('Рекомендации от Автора', 'Стариковская кинолента')}`, timing: 'automatic' },
-  { id: 'thief-not-steal', category: 'trap', title: 'Жулик, не воруй', description: 'Выбери игрока и забери у него активный эффект, если у тебя ещё нет эффекта с таким названием.', timing: 'automatic' },
+  { id: 'thief-not-steal', category: 'trap', title: 'Жулик, не воруй', description: 'Можешь забрать у игрока бонус, который ещё не использован. Бонус с таким же названием забрать нельзя.', timing: 'automatic' },
   { id: togetherTrapId, category: 'trap', title: 'Мы просто созданы друг для друга', description: 'Притяни к себе игрока в пределах трёх шагов по общему маршруту и начни с ним совместный просмотр. Если он уже смотрит тайтл, он сначала закончит просмотр и прокрутит колесо приколов. Дополнительный просмотр доступен даже при исчерпанном дневном лимите.', timing: 'automatic' },
 ];
 

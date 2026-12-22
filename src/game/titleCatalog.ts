@@ -1,7 +1,7 @@
 import type { CellContentType } from './cellRules.ts';
 import { titleCatalog } from './titleCatalogData.ts';
 import { trapTitlePools } from './trapTitlePools.ts';
-import type { WheelMovie } from './wheelMovies.ts';
+import { getCatalogueDisplayNames, type WheelMovie } from './wheelMovies.ts';
 
 type CatalogRow = [
   title: string,
@@ -35,12 +35,11 @@ export function getCatalogPool(theme: string | undefined, type: CellContentType 
     (!type || type === 'mixed' || type === contentType) &&
     (!selected || (bucket ? bucket === selected : title.trim().toLocaleUpperCase('ru-RU').startsWith(selected))),
   ).map(([title, year, contentType, imdbId, imdbRating, runtime, originalTitle, , wheelId, durationLabel]) => ({
-    title,
+    ...getCatalogueDisplayNames(title, originalTitle),
     year,
     contentType,
     imdbId: imdbId ?? '',
     imdbRating,
-    originalTitle: originalTitle ?? title,
     kinopoiskRating: null,
     duration: runtime ? `${String(Math.floor(runtime / 60)).padStart(2, '0')}:${String(runtime % 60).padStart(2, '0')}:00` : undefined,
     durationLabel,
