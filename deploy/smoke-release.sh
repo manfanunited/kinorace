@@ -26,6 +26,10 @@ for ((attempt=0; attempt<20; attempt++)); do
     test -s "$temp/snapshot/admin.hash"
     test ! -e "$temp/snapshot/game.sqlite-wal"
     test ! -e "$temp/snapshot/game.sqlite-shm"
+    node --input-type=module -e '
+      const { openDatabase } = await import(process.argv[1]);
+      openDatabase(process.argv[2]).close();
+    ' "$temp/server/database.ts" "$temp/snapshot/game.sqlite"
     exit 0
   fi
   kill -0 "$api_pid" 2>/dev/null || break

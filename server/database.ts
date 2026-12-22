@@ -4,7 +4,7 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-  if (!Number.isInteger(version) || version < 0 || version > 29) {
+  if (!Number.isInteger(version) || version < 0 || version > 30) {
     db.close();
     throw new Error('Неподдерживаемая версия базы.');
   }
