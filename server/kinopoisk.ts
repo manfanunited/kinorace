@@ -10,7 +10,7 @@ let retryAfter = 0;
 async function fetchRating(url: string, key: string, imdbId: string, kinopoiskId?: string) {
   const response = await fetch(url, {
     headers: { 'X-API-KEY': key, Accept: 'application/json' },
-    signal: AbortSignal.timeout(3500),
+    signal: AbortSignal.timeout(8000),
     redirect: 'error',
   });
   if (!response.ok) {

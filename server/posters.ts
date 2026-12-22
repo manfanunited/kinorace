@@ -50,7 +50,7 @@ async function getImdbPoster(imdbId: string) {
     }
     const { d } = await response.json() as { d?: { id: string; i?: { imageUrl?: string } }[] };
     const url = d?.find(({ id }) => id === imdbId)?.i?.imageUrl;
-    if (!url || !/^https:\/\/m\.media-amazon\.com\/images\/M\/[\w%+.-]+\.jpe?g$/i.test(url)) return null;
+    if (!url || !/^https:\/\/m\.media-amazon\.com\/images\/M\/[\w%+.@-]+\.jpe?g$/i.test(url)) return null;
     return fetchPoster(url.replace(/_V1_.*\.jpe?g$/i, '_V1_QL75_UY480_.jpg'));
   } catch {
     return null;
