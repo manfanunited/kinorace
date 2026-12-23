@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
+import { SkipTitleButton } from './SkipTitleButton';
 import { EffectBadges, seriesDiscountTitle } from './EffectBadges';
 import { SeriesWatchDuration } from './SeriesWatchDuration';
 import {
@@ -219,14 +220,12 @@ export function FilmReviewModal({ movie, contentType = 'movie', allowLongDuratio
             effects={viewingEffects}
           />}
           <div className="film-review__actions">
-            {allowSkip && <button
-              className="film-result__secondary-action"
-              type="button"
-              onClick={onNotWatched}
+            {allowSkip && <SkipTitleButton
+              onSkip={onNotWatched}
               disabled={busy}
             >
               Не посмотрел
-            </button>}
+            </SkipTitleButton>}
             <button className="gold-primary-action" type="submit" disabled={busy}>Просмотрено</button>
           </div>
           {contentType === 'movie' && allowLongDurationChoice && !movieData.duration && <label className="film-review__long-duration">

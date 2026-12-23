@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
+import { SkipTitleButton } from './SkipTitleButton';
 
 type Props = {
   theme: string;
@@ -126,7 +127,7 @@ export function YoutubeReviewModal({ theme, onClose, onSubmit, onSkip, actionErr
           </label>
           {(error || actionError) && <p className="film-review__error" role="alert">{error || actionError}</p>}
           <div className="film-review__actions">
-            {onSkip && <button className="film-result__secondary-action" type="button" disabled={busy} onClick={onSkip}>Не посмотрел</button>}
+            {onSkip && <SkipTitleButton disabled={busy} onSkip={onSkip}>Не посмотрел</SkipTitleButton>}
             <button className="gold-primary-action" type="submit" disabled={busy}>Просмотрено</button>
           </div>
           {allowLongDurationChoice && <label className="film-review__long-duration">

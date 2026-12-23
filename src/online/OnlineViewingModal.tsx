@@ -116,7 +116,8 @@ export function OnlineViewingModal({ task, player, busy, allowReroll, error, clo
         busy={busy}
         actionError={error}
         onClose={close}
-        onSkip={task.forcedShared ? () => void act({ type: 'view-skip', taskId, movieId: '' }) : undefined}
+        onSkip={!task.isPenalty || task.forcedShared
+          ? () => void act({ type: 'view-skip', taskId, movieId: '' }) : undefined}
         onSubmit={(links, rating, review, longerThanTwoHoursThirty) => void act({
           type: 'view-review', taskId, rating, review, links, longerThanTwoHoursThirty,
         })}

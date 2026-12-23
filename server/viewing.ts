@@ -206,7 +206,7 @@ export function createViewingStore(db: DatabaseSync) {
     }
     if (action.type === 'view-skip' && (!task.isPenalty || task.forcedShared) &&
       ((task.movie && getWheelMovieId(task.movie) === action.movieId) ||
-       (task.forcedShared && task.contentType === 'youtube' && action.movieId === ''))) {
+       (task.watching && task.contentType === 'youtube' && action.movieId === ''))) {
       save(player.id, { ...task, skipping: true });
       return;
     }
@@ -326,7 +326,7 @@ export function createViewingStore(db: DatabaseSync) {
 
   function completeSkip(player: OnlinePlayer, now: Date) {
     const task = read(player.id);
-    if (!task?.skipping || (!task.movie && !(task.forcedShared && task.contentType === 'youtube'))) {
+    if (!task?.skipping || (!task.movie && task.contentType !== 'youtube')) {
       throw new GameConflict('Пропуск уже отменён.');
     }
     const movie = task.movie;

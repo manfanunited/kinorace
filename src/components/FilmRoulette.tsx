@@ -1,4 +1,5 @@
 import { wheelLabelStyle } from '../game/wheelLabels';
+import { SkipTitleButton } from './SkipTitleButton';
 import {
   useEffect,
   useRef,
@@ -685,14 +686,12 @@ export function FilmRoulette({
             Что ж, посмотрим
           </button>
           <div className="film-result__decision-actions">
-            {!request.isPenalty && allowSkip && <button
-              className="film-result__secondary-action"
-              type="button"
-              onClick={() => onSkip(winner, excludedMovieIds)}
+            {!request.isPenalty && allowSkip && <SkipTitleButton
+              onSkip={() => onSkip(winner, excludedMovieIds)}
               disabled={busy}
             >
               Не хочу
-            </button>}
+            </SkipTitleButton>}
             {allowReroll && <button
               className="film-result__secondary-action"
               type="button"

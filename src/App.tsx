@@ -277,6 +277,7 @@ export default function App() {
     playerId: number;
     movie: WheelMovie;
     excludedMovieIds: string[];
+    youtube?: boolean;
   } | null>('kinogonka_skip_context', null);
   const [pendingMovie, setPendingMovie] = useLocalStorageState<{
     playerId: number;
@@ -876,7 +877,7 @@ export default function App() {
         kinopoiskRating: skipContext.movie.kinopoiskRating,
         duration: skipContext.movie.duration || null,
         sourceUrl: skipContext.movie.sourceUrl,
-        contentType: getContentType(skipContext.movie.imdbId, skipContext.movie.contentType),
+        contentType: skipContext.youtube ? 'youtube' : getContentType(skipContext.movie.imdbId, skipContext.movie.contentType),
         skipped: true,
         watchedAt: new Date().toISOString(),
       };
@@ -887,7 +888,7 @@ export default function App() {
       ));
       appendGameHistory(
         setHistory,
-        `${player.name} не посмотрел ${skippedMovie.contentType === 'series' ? 'сериал' : 'фильм'} «${skippedMovie.title}»; тайтл засчитан как пропуск, бросок использован`,
+        `${player.name} пропустил «${skippedMovie.title}».`,
       );
       setSkipContext(null);
       if (sharedWatch?.declinedPlayerIds.includes(player.id)) {
@@ -1064,6 +1065,7 @@ export default function App() {
     playerId: number,
     movie: WheelMovie,
     excludedMovieIds: string[],
+    youtube = false,
   ) => {
     const player = players.find((item) => item.id === playerId);
     if (!player) return;
@@ -1082,16 +1084,18 @@ export default function App() {
     setSkipContext({
       playerId,
       movie,
-      excludedMovieIds: [...new Set([...excludedMovieIds, movie.imdbId])],
+      excludedMovieIds: [...new Set([...excludedMovieIds, movie.imdbId].filter(Boolean))],
+      youtube,
     });
     setPendingMovie(null);
     setReviewOpen(false);
     setFilmRoulette(null);
     setFilmRouletteOpen(false);
-    openDiceTray(
-      isMoving,
-      player.branchKind === 'short' ? 1 : player.nextRollDiceCount || 1,
-    );
+    if (youtube) {
+      setYoutubeRequest(null);
+      setYoutubeReviewOpen(false);
+    }
+    openDiceTray(isMoving, 1, 0, [6]);
   };
 
   const confirmCellChoice = (
@@ -2065,6 +2069,17 @@ export default function App() {
         allowLongDurationChoice={!activeYoutubeRequest.isPenalty && !activeYoutubeRequest.isFinalZone &&
           !usesFinalZoneRules(activeYoutubeRequest.player) && activeYoutubeRequest.player.branchKind !== 'short'}
         onClose={() => setYoutubeReviewOpen(false)}
+        onSkip={activeYoutubeRequest.isPenalty ? undefined : () => {
+          const { player, theme } = activeYoutubeRequest;
+          startSkipMove(player.id, {
+            imdbId: '',
+            title: theme,
+            originalTitle: theme,
+            year: null,
+            imdbRating: null,
+            kinopoiskRating: null,
+          }, [], true);
+        }}
         onSubmit={(links, rating, review, longerThanTwoHoursThirty) => {
           const player = activeYoutubeRequest.player;
           const entry: WatchedMovie = {

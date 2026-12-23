@@ -503,7 +503,7 @@ export function GameBoard({
                       className="board-cell-tooltip__bonus"
                       key={`${bonus.name}-${index}`}
                     >
-                      <span>{bonus.icon}</span>
+                      <span className="emoji-icon" aria-hidden="true">{bonus.icon}</span>
                       <span>{bonus.name}</span>
                     </div>
                   ))

@@ -69,7 +69,7 @@ export function EffectCards() {
       {gameBonuses.map((bonus) => (
         <article className={`effect-card effect-card--${bonus.category}`} key={bonus.id}>
           <div className="effect-card__art" role="img" aria-label={`Изображение эффекта «${bonus.title}»`}>
-            <span>{effectArt[bonus.id] || '✨'}</span>
+            <span className="emoji-icon">{effectArt[bonus.id] || '✨'}</span>
           </div>
           <div className="effect-card__content">
             <h3>{bonus.title}</h3>

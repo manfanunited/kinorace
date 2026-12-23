@@ -1,3 +1,16 @@
+@font-face {
+   font-family: "Noto Color Emoji";
+   src: url("/fonts/noto-color-emoji.woff2") format("woff2");
+   font-style: normal;
+   font-weight: 400;
+   font-display: swap;
+}
+
+.emoji-icon {
+   font-family: "Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji", sans-serif;
+   font-weight: 400;
+   font-synthesis: none;
+}
 
 * {
    box-sizing: border-box;
@@ -2159,10 +2172,10 @@ button {
    cursor: not-allowed;
 }
 
-.roll-dice-trigger__icon svg {
+.roll-dice-trigger__icon {
    display: block;
-   width: 23px;
-   height: 23px;
+   font-size: 23px;
+   line-height: 1;
 }
 
 /* Окно кубика */
@@ -3364,6 +3377,24 @@ button {
    display: flex;
    justify-content: space-between;
    gap: 16px;
+}
+
+.skip-title-dialog {
+   position: fixed;
+   inset: 0;
+   margin: auto;
+   width: min(460px, calc(100% - 32px));
+   max-height: calc(100% - 32px);
+   overflow: auto;
+   color: #fff1cd;
+}
+
+.skip-title-dialog:not([open]) {
+   display: none;
+}
+
+.skip-title-dialog::backdrop {
+   background: rgba(8, 8, 13, 0.72);
 }
 
 .film-result--reroll {
