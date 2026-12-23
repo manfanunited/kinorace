@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
-import { Flame, Magnet } from 'lucide-react';
 import {
   boardCells,
   branchConfigs,
@@ -78,8 +77,8 @@ function TrapMarker({ trap }: { trap: BoardTrap }) {
     <span className={`board-trap-marker board-trap-marker--${trap.effectId}`} aria-hidden="true">
       {trap.effectId === 'sticky-slime'
         ? <>{/* <span>🟢</span> — прежний маркер липкой жижи */}<img src="/assets/sticky-slime.png" alt="" /></>
-        : trap.effectId === 'one-way-magnet' ? <Magnet />
-        : trap.effectId === 'manipulator' ? <Flame />
+        : trap.effectId === 'one-way-magnet' || trap.effectId === 'manipulator'
+          ? <span className="emoji-icon">{trap.effectId === 'one-way-magnet' ? '🧲' : '🔥'}</span>
         : <span className="board-trap-marker__orb" />}
     </span>
   );

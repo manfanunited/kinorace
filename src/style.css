@@ -436,17 +436,6 @@ button {
    background: radial-gradient(circle at 34% 27%, #a1a1ab 0%, #5d5d69 22%, #292936 54%, #101014 100%);
 }
 
-.board-trap-marker svg {
-   width: 40px;
-   height: 40px;
-   color: #ff6663;
-}
-
-.board-trap-marker--manipulator svg {
-   color: #ffbb59;
-   fill: #e85d22;
-}
-
 .board-trap-marker--old-tape {
    background: transparent;
    outline: 2px dashed #111;
