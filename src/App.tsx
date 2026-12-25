@@ -10,7 +10,6 @@ import {
   branchConfigs,
   boardCells,
   routeCells,
-  penaltyConfigs,
   getRouteCellLabel,
   seedMovies,
   type Cell,
@@ -20,6 +19,7 @@ import {
   type WatchedMovie,
 } from './game/model';
 import { AdminPanel } from './components/AdminPanel';
+import { getForgotSomethingSteps } from './game/forwardMovement';
 import { BranchChoiceModal } from './components/BranchChoiceModal';
 import { CellContentChoiceModal } from './components/CellContentChoiceModal';
 import { YoutubeReviewModal } from './components/YoutubeReviewModal';
@@ -111,40 +111,10 @@ function getPlayerCellKey(player: Player) {
 }
 
 function getPositionThreeCellsBack(player: Player) {
-  let position = { ...player };
-  let steps = 0;
-  for (; steps < 3 && (position.position > 0 || position.routePosition); steps += 1) {
-    if (position.routePosition) {
-      const penalty = penaltyConfigs.find((item) => item.route.includes(position.routePosition!));
-      if (penalty) {
-        const index = penalty.route.indexOf(position.routePosition);
-        position = index > 0
-          ? { ...position, routePosition: penalty.route[index - 1] }
-          : { ...position, position: penalty.entry, routePosition: undefined, penaltyRouteId: undefined };
-        continue;
-      }
-      const branch = branchConfigs.find((item) => item.long.includes(position.routePosition!) || item.short.includes(position.routePosition!));
-      if (branch) {
-        const route = position.branchKind === 'long' ? branch.long : branch.short;
-        const index = route.indexOf(position.routePosition);
-        position = index > 0
-          ? { ...position, routePosition: route[index - 1] }
-          : { ...position, position: branch.entry, routePosition: undefined, branchId: undefined, branchKind: undefined };
-        continue;
-      }
-    }
-    position = { ...position, position: Math.max(0, position.position - 1), routePosition: undefined, penaltyRouteId: undefined, branchId: undefined, branchKind: undefined };
-  }
-  return {
-    steps,
-    destination: {
-      position: position.position,
-      branchId: position.branchId,
-      branchKind: position.branchKind,
-      routePosition: position.routePosition,
-      penaltyRouteId: position.penaltyRouteId,
-    },
-  };
+  const { position, branchId, branchKind, routePosition, penaltyRouteId } = player;
+  const start = { position, branchId, branchKind, routePosition, penaltyRouteId };
+  const steps = getForgotSomethingSteps(start);
+  return { steps: steps.length, destination: steps[steps.length - 1] ?? start };
 }
 
 const rollBonusValues: Record<string, number> = {

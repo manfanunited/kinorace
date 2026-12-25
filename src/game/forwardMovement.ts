@@ -77,6 +77,15 @@ export function getBackwardMovement(start: BoardPosition, roll: number, stopAtCh
   return { position, steps, countedSteps };
 }
 
+export function getForgotSomethingSteps(start: BoardPosition) {
+  const { position, routePosition } = start;
+  const onBranch = branchConfigs.some((branch) => routePosition
+    ? branch.long.includes(routePosition) || branch.short.includes(routePosition)
+    : branch.normal.includes(position));
+  // На самой развилке новый эффект уже может увести игрока назад по основной дороге.
+  return getBackwardSteps(start, 3, onBranch);
+}
+
 export function getForwardMovement(start: BoardPosition, roll: number) {
   let current = { ...start };
   const steps: MovementStep[] = [];

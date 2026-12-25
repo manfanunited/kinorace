@@ -59,7 +59,7 @@ const bonusDefinitions: Array<Pick<GameBonus, 'id' | 'category' | 'title' | 'des
   { id: 'rags-to-riches', category: 'neutral', title: 'Из грязи в князи', description: 'На следующем колесе тайтлов тайтл с худшим рейтингом по теме получает пятикратный шанс выпадения.', timing: 'automatic' },
   { id: 'kino-encyclopedia', category: 'neutral', title: 'Киноэнциклопедия', description: 'Перейди в Киногессер, пройди ежедневное испытание и укажи результат.', timing: 'instant' },
   { id: 'hold-on', category: 'neutral', title: 'Тааак, падажжи', description: 'На следующий день после выпадения бонуса (начиная с 00:00) участник не может ходить (бросать кубы) раньше 18:00. Время указано по GMT+5.', timing: 'automatic' },
-  { id: 'adults-section', category: 'neutral', title: 'Раздел для взрослых', description: 'Перейди в Правило24, пройди испытание дня и укажи результат.', timing: 'instant' },
+  { id: 'adults-section', category: 'neutral', title: 'Раздел для взрослых', description: 'Перейди в Правило24, пройди испытание дня и укажи результат. Ссылка работает только с VPN.', timing: 'instant' },
   { id: 'voice-randomizer', category: 'neutral', title: 'Ублюдок, мать твою…', description: 'Посчитай доступные русские озвучки тайтла и выбери одну через рандомайзер. В отзыве напиши выпавшую озвучку.', timing: 'automatic' },
   { id: 'doesnt-add-up', category: 'neutral', title: 'Что-то не сходится', description: 'Перейди в «Сходится», пройди ежедневное испытание и укажи результат.', timing: 'instant' },
   { id: 'arbiter', category: 'neutral', title: 'Вершитель судеб', description: 'На следующем колесе тайтлов можно добавить один личный вариант, а на колесе с удачей — два.', timing: 'automatic' },
@@ -73,7 +73,7 @@ const bonusDefinitions: Array<Pick<GameBonus, 'id' | 'category' | 'title' | 'des
   { id: 'slow-mo', category: 'negative', title: 'Слоу-мо', description: 'Отнимает 2 от финального результата следующего броска.', timing: 'automatic' },
   { id: 'brake', category: 'negative', title: 'Тормоз', description: 'Следующий просмотренный полнометражный тайтл не даст дополнительный кубик, независимо от длительности.', timing: 'automatic' },
   { id: 'kinovid-26', category: 'negative', title: 'KinoVid-26', description: 'Следующий бросок получает модификатор −X. После движения нажми на D8: 1–5 увеличивает X на 1, 6–8 уменьшает X на 1, но не ниже 0.', timing: 'automatic' },
-  { id: 'forgot-something', category: 'negative', title: 'Кое-что забыл', description: 'После закрытия колеса приколов перемещает игрока на три клетки назад без просмотра на новой клетке.', timing: 'instant' },
+  { id: 'forgot-something', category: 'negative', title: 'Кое-что забыл', description: 'После закрытия колеса приколов перемещает игрока на три клетки назад без просмотра на новой клетке. На любом пути развилки движение заканчивается у её входа, даже если остались шаги.', timing: 'instant' },
   { id: 'maybe-wrong', category: 'negative', title: 'А вдруг он ошибся?', description: 'Заменяет следующее тематическое колесо тайтлом с наименьшей оценкой среди просмотренных всеми игроками.', timing: 'automatic' },
 
   { id: 'disorientation', category: 'trap', title: 'Дезориентация', description: 'Выбери игрока и два значения D6. При выпадении любого из них на следующем броске игрок остаётся на месте, но смотрит тайтл. Не действует на бросок назад после пропуска.', timing: 'automatic' },

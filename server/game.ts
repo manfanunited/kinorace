@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { branchToChoose, getBackwardMovement, getBackwardSteps, getForwardMovement, type BoardPosition } from '../src/game/forwardMovement.ts';
+import { branchToChoose, getBackwardMovement, getBackwardSteps, getForgotSomethingSteps, getForwardMovement, type BoardPosition } from '../src/game/forwardMovement.ts';
 import { usesFinalZoneRules } from '../src/game/filmRoulette.ts';
 import { getGmtPlus5DayKey as gameDay, isBoardTrap } from '../src/game/effectState.ts';
 import { finalCellBacktrack, gameBonuses, togetherTrapId } from '../src/game/bonuses.ts';
@@ -690,7 +690,7 @@ export function createGameStore(db: DatabaseSync) {
   function applyBacktrack(player: OnlinePlayer, awardId: string, fromAdmin = true) {
     const { id, position, routePosition, branchKind, branchId, penaltyRouteId, completedPenaltyRoutes } = player;
     const start = { position, routePosition, branchKind, branchId, penaltyRouteId, completedPenaltyRoutes };
-    const steps = getBackwardSteps(start, 3, false);
+    const steps = getForgotSomethingSteps(start);
     const landing = steps.at(-1);
     if (landing) {
       savePosition(id, landing);

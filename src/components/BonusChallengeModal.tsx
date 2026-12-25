@@ -37,7 +37,7 @@ export function BonusChallengeModal({ bonus, busy, actionError, onClose, onCompl
       <section className="film-result film-review">
         <div className="film-result__topline"><p>ИСПЫТАНИЕ БОНУСА</p></div>
         <h1>{bonus.title}</h1>
-        <p>Пройди испытание по ссылке и укажи результат.</p>
+        <p>{bonus.description}</p>
         <a className="bonus-challenge__link" href={challenge.link} target="_blank" rel="noreferrer">Перейти к испытанию</a>
         <div className="bonus-challenge__outcomes" aria-label="Влияние результата на следующий бросок">
           {outcomes.map((outcome) => (
